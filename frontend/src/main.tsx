@@ -1,0 +1,277 @@
+import { FormEvent, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { api } from "./api";
+import { Phone } from "./Phone";
+import "leaflet/dist/leaflet.css";
+import "./style.css";
+
+type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string };
+type Vehicle = Point & { id: string; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
+type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
+type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
+type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[] };
+type Session = {email: string; token: string};
+const queryClient = new QueryClient();
+const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration"];
+const colors: Record<string, string> = { CONFIRMED: "#179779", RECOVERED: "#377fee", ESTIMATED: "#ea842f" };
+const dublin: [number, number] = [53.3498, -6.2603];
+const position = (point: Point): [number, number] => [point.latitude, point.longitude];
+const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const displayStatus = (status: string) => status.charAt(0) + status.slice(1).toLowerCase();
+const resultOf = (attempt: Attempt) => attempt.result ? JSON.parse(attempt.result) as Result : undefined;
+
+function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: boolean}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const { token } = await api<{token: string}>("/login", undefined, { method: "POST", body: JSON.stringify({ email, password }) });
+      onLogin({ email, token });
+    } catch (error) {
+      setError((error as Error).message);
+    } finally { setBusy(false); }
+  }
+  return <main className="phone-page"><form className="phone-card" onSubmit={submit}>
+    <header><span className="brand-mark">F</span><strong>FleetTrack</strong></header>
+    <h1>{phone ? "Driver GPS" : "Fleet operations"}</h1>
+    <p>Sign in with your FleetTrack account.</p>
+    <label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+    <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
+    {error && <p className="error" role="alert">{error}</p>}
+    <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+  </form></main>;
+}
+
+function Status({ value }: {value: string}) {
+  return <span className={"status " + value.toLowerCase()}><i />{displayStatus(value)}</span>;
+}
+
+function MapFocus({ target }: {target?: Vehicle}) {
+  const map = useMap();
+  const latitude = target?.latitude, longitude = target?.longitude, id = target?.id;
+  useEffect(() => {
+    if (latitude != null && longitude != null) map.setView([latitude, longitude], Math.max(14, map.getZoom()));
+  }, [map, id]); // Pan when selection changes and leave the map under the operator's control.
+  return null;
+}
+
+function FleetMap({ vehicles = [], selected, history, select }: {
+  vehicles?: Vehicle[]; selected?: Vehicle; history?: History; select?: (id: string) => void;
+}) {
+  const measured = history?.positions ?? [];
+  const gaps = history?.reconstructions.filter(gap => gap.active) ?? [];
+  const lines = measured.slice(1).flatMap((point, index) => {
+    const previous = measured[index];
+    const elapsed = new Date(point.recorded_at).getTime() - new Date(previous.recorded_at).getTime();
+    const missing = gaps.some(gap => gap.start_at < point.recorded_at && gap.end_at > previous.recorded_at);
+    return missing || elapsed > 20000 ? [] : [{ point, previous }];
+  });
+  return <MapContainer center={dublin} zoom={14} scrollWheelZoom={false}>
+    <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+    <MapFocus target={selected} />
+    {lines.map(({ point, previous }, index) => <Polyline key={index} positions={[position(previous), position(point)]} pathOptions={{ color: colors[point.provenance], weight: 5 }} />)}
+    {gaps.map(attempt => {
+      const result = resultOf(attempt);
+      return result?.positions.length ? <Polyline key={attempt.id} positions={result.positions.map(position)} pathOptions={{ color: colors.ESTIMATED, dashArray: "7 9", weight: 5 }} /> : null;
+    })}
+    {vehicles.filter(vehicle => vehicle.latitude != null && vehicle.longitude != null).map(vehicle => (
+      <CircleMarker key={vehicle.id} center={position(vehicle)} radius={selected?.id === vehicle.id ? 11 : 8}
+        pathOptions={{ color: "white", weight: 3, fillColor: vehicle.connectivity === "OFFLINE" ? "#6c788b" : "#2366e1", fillOpacity: 1 }}
+        eventHandlers={{ click: () => select?.(vehicle.id) }}>
+        <Tooltip>{vehicle.name} · {vehicle.recorded_at ? time(vehicle.recorded_at) : "No fix"}</Tooltip>
+      </CircleMarker>
+    ))}
+  </MapContainer>;
+}
+
+function Dashboard({ vehicles, attempts, selected, select }: {
+  vehicles: Vehicle[]; attempts: Attempt[]; selected?: Vehicle; select: (id: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [fleet, setFleet] = useState("");
+  const filtered = vehicles.filter(item => (!fleet || item.fleet === fleet) &&
+    (item.name + item.id).toLowerCase().includes(search.toLowerCase()));
+  const online = vehicles.filter(item => item.connectivity === "ONLINE").length;
+  const offline = vehicles.filter(item => item.connectivity === "OFFLINE").length;
+  const loss = vehicles.filter(item => item.gps === "LOST").length;
+  return <>
+    <section className="metrics" aria-label="Fleet totals">
+      {[["Total vehicles", vehicles.length], ["Online", online], ["Offline", offline], ["GPS signal losses", loss]].map(([label, total]) => (
+        <div className="metric" key={label}><span>{label}</span><strong>{total}</strong></div>
+      ))}
+    </section>
+    <div className="dashboard">
+      <section className="panel map-panel"><div className="panel-head"><h2>Live map</h2><span>Dublin, Ireland</span></div>
+        <FleetMap vehicles={filtered} selected={selected} select={select} />
+      </section>
+      <section className="panel roster"><div className="panel-head"><h2>Vehicles</h2><span>{filtered.length} shown</span></div>
+        <div className="filters"><input aria-label="Search vehicles" placeholder="Search vehicles" value={search} onChange={e => setSearch(e.target.value)} />
+          <select aria-label="Filter by fleet" value={fleet} onChange={e => setFleet(e.target.value)}>
+            <option value="">All fleets</option>{[...new Set(vehicles.map(item => item.fleet))].map(item => item && <option key={item}>{item}</option>)}
+          </select></div>
+        <div className="vehicle-list">
+          {!filtered.length && <p className="empty">No vehicles match these filters.</p>}
+          {filtered.map(item => <button key={item.id} className={"vehicle " + (selected?.id === item.id ? "selected" : "")} onClick={() => select(item.id)}>
+            <span className="vehicle-icon" aria-hidden="true">⌖</span>
+            <span className="vehicle-name"><strong>{item.name}</strong><small>{item.recorded_at ? `Last fix ${time(item.recorded_at)}` : "Awaiting GPS fix"}</small></span>
+            <span className="vehicle-state"><Status value={item.connectivity} /><small>{item.gps} · {item.speed_kmh == null ? "—" : Math.round(item.speed_kmh) + " km/h"}</small></span>
+          </button>)}
+        </div>
+      </section>
+    </div>
+    <section className="panel"><div className="panel-head"><h2>Recent GPS events</h2></div>
+      {attempts.length ? <AttemptList attempts={attempts.slice(0, 5)} /> : <p className="empty">No reconstruction attempts yet.</p>}
+    </section>
+  </>;
+}
+
+function AttemptList({attempts}: {attempts: Attempt[]}) {
+  return <div className="attempts">{attempts.map(item => {
+    const result = resultOf(item);
+    return <div className="attempt" key={item.id}>
+      <strong>{time(item.start_at)} – {time(item.end_at)}</strong><Status value={item.status} />
+      <span>{result?.qualityScore == null ? "—" : `Score ${result.qualityScore.toFixed(2)}`}</span>
+      <span>{result?.processingTimeMs == null ? "" : `${result.processingTimeMs} ms`}</span>
+    </div>;
+  })}</div>;
+}
+
+function TripHistory({ token, vehicles, selected, select }: {
+  token: string; vehicles: Vehicle[]; selected?: Vehicle; select: (id: string) => void;
+}) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const query = useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (from) params.set("from", new Date(from).toISOString());
+      if (to) params.set("to", new Date(to).toISOString());
+      return api<History>(`/vehicles/${selected?.id}/history?${params}`, token);
+    }, refetchInterval: 10000 });
+  return <section className="panel">
+    <div className="panel-head wrap"><h2>Route history</h2>
+      <label>Vehicle<select value={selected?.id ?? ""} onChange={event => select(event.target.value)}><option value="">Choose vehicle</option>
+        {vehicles.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+      <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>
+      <label>To<input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>
+    </div>
+    {query.isError && <p className="error empty">{query.error.message}</p>}
+    <div className="history-map"><FleetMap selected={selected} history={query.data} /></div>
+    <div className="legend">{["CONFIRMED","RECOVERED","ESTIMATED","UNKNOWN"].map(item => <Status key={item} value={item} />)}</div>
+    <AttemptList attempts={query.data?.reconstructions ?? []} />
+  </section>;
+}
+
+const simulationFields = [
+  ["vehicles", "Vehicles", 3, 1, 100, 1], ["intervalSeconds", "GPS interval (seconds)", 4, 1, 60, 1],
+  ["simulationSpeed", "Simulation speed", 1, .2, 5, .1], ["gpsFailureSeconds", "GPS outage (seconds)", 22, 1, 900, 1],
+  ["internetFailureSeconds", "Internet outage (seconds)", 35, 1, 900, 1], ["failureProbability", "Failure probability", .025, 0, 1, .005],
+  ["noiseMeters", "GPS noise (metres)", 4, 0, 200, 1], ["latencySeconds", "Delivery latency (seconds)", 0, 0, 60, 1],
+  ["duplicateProbability", "Duplicate probability", 0, 0, 1, .05],
+] as const;
+
+function Simulation({ token }: { token: string }) {
+  const settings = useQuery({queryKey: ["simulation"], queryFn: () => api<Record<string, number | string>>("/simulation", token)});
+  const client = useQueryClient();
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function control(state: string) {
+    setBusy(true);
+    try {
+      const options = Object.fromEntries(simulationFields.map(([key, , fallback]) => [key, values[key] ?? settings.data?.[key] ?? fallback]));
+      await api("/simulation", token, {method: "PUT", body: JSON.stringify({...options, state})});
+      await client.invalidateQueries({queryKey: ["simulation"]});
+      setMessage(`Simulator command sent · ${state}`);
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel">
+    <div className="panel-head"><h2>Simulation controls</h2><Status value={String(settings.data?.state ?? "running")} /></div>
+    <div className="settings">{simulationFields.map(([key, label, fallback, min, max, step]) => <label key={key}>{label}
+      <input type="number" min={min} max={max} step={step} value={values[key] ?? settings.data?.[key] ?? fallback}
+        onChange={event => setValues({...values, [key]: Number(event.target.value)})} /></label>)}</div>
+    <div className="legend">{[["running","Start"],["paused","Pause"],["stopped","Stop"],["reset","Reset"]].map(([value,label]) =>
+      <button key={value} className={value === "running" ? "primary" : "secondary"} disabled={busy} onClick={() => void control(value)}>{label}</button>)}</div>
+    {message && <p className="empty" role="status">{message}</p>}
+  </section>;
+}
+
+function App() {
+  const mobile = window.location.pathname === "/driver" || window.location.pathname === "/driver/";
+  const [session, setSession] = useState<Session | null>(() => JSON.parse(sessionStorage.getItem("fleettrack-session") || "null"));
+  function signOut() { sessionStorage.removeItem("fleettrack-session"); queryClient.clear(); setSession(null); }
+  if (!session) return <Login phone={mobile} onLogin={value => {
+    sessionStorage.setItem("fleettrack-session", JSON.stringify(value)); setSession(value);
+  }} />;
+  if (mobile) return <Phone token={session.token} account={session.email} signOut={signOut} />;
+  return <ControlRoom session={session} signOut={signOut} />;
+}
+
+function ControlRoom({session, signOut}: {session: Session; signOut: () => void}) {
+  const [page, setPage] = useState(pages[0]);
+  const [id, setId] = useState("");
+  const [connected, setConnected] = useState(false);
+  const client = useQueryClient();
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    let socket: WebSocket | undefined;
+    function connect() {
+      socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
+      socket.onopen = () => socket?.send(session.token);
+      socket.onmessage = () => {
+        setConnected(true);
+        void client.invalidateQueries({queryKey: ["vehicles"]});
+      };
+      socket.onclose = () => {
+        if (!active) return;
+        setConnected(false);
+        timer = window.setTimeout(connect, 5000);
+      };
+    }
+    connect();
+    return () => { active = false; window.clearTimeout(timer); socket?.close(); };
+  }, [session.token, client]);
+  const vehiclesQuery = useQuery({queryKey: ["vehicles"], queryFn: () => api<Vehicle[]>("/vehicles", session.token), refetchInterval: connected ? false : 4500});
+  const analytics = useQuery({queryKey: ["analytics"], queryFn: () => api<{attempts: Attempt[]}>("/analytics", session.token), refetchInterval: 8000});
+  const vehicles = vehiclesQuery.data ?? [];
+  const attempts = analytics.data?.attempts ?? [];
+  const selected = vehicles.find(item => item.id === id);
+  const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
+  return <div className="shell">
+    <aside><div className="brand"><span className="brand-mark">F</span>FleetTrack</div>
+      <nav aria-label="Main navigation">{pages.map((item, index) => <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
+        <span aria-hidden="true">{["◫","◷","⌁","▷","⚙"][index]}</span>{item}</button>)}</nav>
+      <a className="driver-link" href="/driver">⌖ &nbsp; Driver GPS</a>
+      <button className="quiet sign-out" onClick={signOut}>Sign out</button>
+    </aside>
+    <main className="workspace">
+      <header className="workspace-head"><div><h1>{page === "Overview" ? "Fleet overview" : page}</h1>
+        <p>{page === "Overview" ? "Live tracking and fleet status" : "Dublin Operations"}</p></div><a className="secondary" href="/driver">Open Driver GPS</a></header>
+      {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
+      {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId} />}
+      {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
+      {page === "Reconstruction" && <section className="panel">
+        <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
+        <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>
+          <CartesianGrid stroke="#e9eef4" vertical={false} /><XAxis dataKey="status" /><YAxis allowDecimals={false} /><Bar dataKey="count" fill="#2874d6" radius={[4,4,0,0]} />
+        </BarChart></ResponsiveContainer></div><AttemptList attempts={attempts} />
+      </section>}
+      {page === "Simulation" && <Simulation token={session.token} />}
+      {page === "Administration" && <section className="panel"><div className="panel-head"><h2>Registered vehicles</h2></div>
+        {vehicles.map(item => <div key={item.id} className="attempt"><strong>{item.name}</strong><span>{item.fleet ?? "Unassigned"}</span><code>{item.id}</code></div>)}
+      </section>}
+    </main>
+  </div>;
+}
+
+createRoot(document.getElementById("root")!).render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);

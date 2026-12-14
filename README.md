@@ -1,0 +1,56 @@
+# FleetTrack
+
+FleetTrack es un proyecto de seguimiento de flotas. El MVP combinará un mapa en vivo, recuperación de posiciones tras cortes de Internet y estimación de trayectos cuando falten mediciones GPS. La demo utilizará vehículos simulados sobre la red vial de Dublín.
+
+El monorepo contiene contenedores independientes para el frontend, el backend, el simulador, la reconstrucción, Traccar, PostgreSQL/PostGIS y Redis. Consulta [PROJECT_STATUS.md](PROJECT_STATUS.md) para el alcance verificado.
+
+## Documentación
+
+| Documento | Contenido |
+| --- | --- |
+| [ROADMAP.md](ROADMAP.md) | Fases de desarrollo, dependencias y criterios de aceptación |
+| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | Especificación original completa |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | Avance, validaciones y decisiones pendientes |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Servicios, contratos y flujo de datos |
+| [docs/adr/](docs/adr/README.md) | Decisiones arquitectónicas |
+| [AGENTS.md](AGENTS.md) | Instrucciones de trabajo para Codex |
+
+## Ejecución local
+
+Instala Docker con Docker Compose y ejecuta desde la raíz del proyecto. Puedes copiar `.env.example` a `.env` para cambiar la configuración de demo.
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+Abre [FleetTrack local](http://localhost:3000). La cuenta local inicial es `operator@fleettrack.local` y la contraseña de demo es `fleettrack-demo`, salvo que se haya definido `FLEET_PASSWORD` antes de inicializar la base. El simulador obtiene su primera ruta de un extracto OSM de Dublín que se guarda en el volumen de mapas.
+
+## Probar el GPS del teléfono
+
+1. Abre `/driver` del dominio HTTPS del frontend en el teléfono e inicia sesión con la cuenta de prueba.
+2. Toca **Start sharing GPS** y concede permiso de ubicación. Mantén la página en primer plano y la pantalla activa durante la prueba.
+3. En el dashboard, busca **Driver phone**. **Confirmed** en la página móvil cuenta las lecturas confirmadas por FleetTrack. **On this phone** cuenta las lecturas pendientes en el navegador.
+4. Toca **Stop sharing** al acabar. Las lecturas que ya están en cola siguen sincronizándose mientras la página permanezca abierta.
+
+El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve para comprobar la interfaz en el mismo ordenador. El móvil debe abrir la URL HTTPS de Railway. La creación del dispositivo exige iniciar sesión y cada navegador registra su propia identidad.
+
+## Servicios en Railway
+
+Desplegar dentro de un único proyecto con servicios independientes. Solo el frontend recibe un dominio HTTPS y dirige `/api` y `/ws` a la red privada.
+
+| Servicio | Carpeta | Volumen |
+| --- | --- | --- |
+| frontend | `frontend/` | — |
+| backend | `backend/` | — |
+| simulator | `simulator/` | `/data` |
+| reconstruction | `reconstruction-service/` | `/data` |
+| traccar | `infrastructure/traccar/` | `/opt/traccar/data` |
+| postgres | `infrastructure/postgres/` | `/var/lib/postgresql/data` |
+| redis | `infrastructure/redis/` | `/data` |
+
+Usa las variables de referencia de Compose y direcciones privadas `<servicio>.railway.internal`. Configura secretos distintos de los de la demo local.
+
+## Prueba de integración GPS
+
+Ejecuta `python tests/integration/phone_gps.py` con los contenedores activos. Se pueden definir `FLEET_TEST_URL`, `FLEET_TEST_EMAIL` y `FLEET_TEST_PASSWORD` para apuntar a otro entorno. La prueba envía una posición de ejemplo mediante la API móvil, verifica su confirmación y comprueba que un reenvío no duplica el historial.

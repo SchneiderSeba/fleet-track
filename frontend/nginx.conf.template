@@ -1,0 +1,20 @@
+server {
+  listen ${PORT};
+  listen [::]:${PORT};
+  server_name _;
+  root /usr/share/nginx/html;
+  add_header Permissions-Policy "geolocation=(self)" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy same-origin always;
+  location = /health { return 200 'ok'; }
+  location /internal/ { return 404; }
+  location /api/ { proxy_pass http://${BACKEND_HOST}; proxy_set_header Host $host; }
+  location = /ws {
+    proxy_pass http://${BACKEND_HOST};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+  }
+  location / { try_files $uri $uri/ /index.html; }
+}

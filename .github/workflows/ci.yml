@@ -1,0 +1,12 @@
+name: FleetTrack CI
+on: [push, pull_request]
+jobs:
+  phone-gps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait --wait-timeout 240
+      - run: python3 tests/integration/phone_gps.py
+      - if: failure()
+        run: docker compose logs --tail 150

@@ -1,0 +1,17 @@
+server:
+  port: ${PORT:8080}
+spring:
+  task:
+    scheduling:
+      pool:
+        size: 3
+  mvc:
+    problemdetails:
+      enabled: true
+  application:
+    name: fleettrack
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

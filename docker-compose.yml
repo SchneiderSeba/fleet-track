@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: fleettrack
+      POSTGRES_USER: fleettrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleettrack-local-db}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleettrack -d fleettrack"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  traccar:
+    build: ./infrastructure/traccar
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      FORWARD_HEADER: "X-Fleet-Key: ${FLEET_DEVICE_SECRET:-fleettrack-local-device}"
+    volumes: [traccar:/opt/traccar/data]
+    restart: unless-stopped
+  reconstruction:
+    build: ./reconstruction-service
+    environment:
+      MAP_CACHE: /data/dublin.osm
+    volumes: [maps:/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
+  backend:
+    build: ./backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fleettrack
+      SPRING_DATASOURCE_USERNAME: fleettrack
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-fleettrack-local-db}
+      SPRING_DATA_REDIS_HOST: redis
+      FLEET_PASSWORD: ${FLEET_PASSWORD:-fleettrack-demo}
+      FLEET_JWT_SECRET: ${FLEET_JWT_SECRET:-fleettrack-local-only-replace-with-random-secret}
+      FLEET_DEVICE_SECRET: ${FLEET_DEVICE_SECRET:-fleettrack-local-device}
+      RECONSTRUCTION_URL: http://reconstruction:8000
+      TRACCAR_URL: http://traccar:8082
+      OSMAND_URL: http://traccar:5055
+      TRACCAR_PASSWORD: ${TRACCAR_PASSWORD:-fleettrack-local-traccar}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /actuator/health HTTP/1.0\r\n\r\n' >&3; read -r status <&3; [[ \"$$status\" == *'200'* ]]"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+  simulator:
+    build: ./simulator
+    environment:
+      STATE_DB: /data/simulator.sqlite
+      TRACCAR_URL: http://traccar:8082
+      OSMAND_URL: http://traccar:5055
+      TRACCAR_PASSWORD: ${TRACCAR_PASSWORD:-fleettrack-local-traccar}
+      FLEET_URL: http://backend:8080
+      FLEET_DEVICE_SECRET: ${FLEET_DEVICE_SECRET:-fleettrack-local-device}
+      RECONSTRUCTION_URL: http://reconstruction:8000
+    volumes: [simulator:/data]
+    depends_on:
+      backend: {condition: service_healthy}
+      traccar: {condition: service_started}
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_HOST: backend:8080
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  postgres:
+  redis:
+  traccar:
+  simulator:
+  maps:

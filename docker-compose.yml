@@ -48,6 +48,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-fleettrack-local-db}
       SPRING_DATA_REDIS_HOST: redis
       FLEET_PASSWORD: ${FLEET_PASSWORD:-fleettrack-demo}
+      FLEET_DRIVER_PASSWORD: ${FLEET_DRIVER_PASSWORD:-fleettrack-driver}
       FLEET_JWT_SECRET: ${FLEET_JWT_SECRET:-fleettrack-local-only-replace-with-random-secret}
       FLEET_DEVICE_SECRET: ${FLEET_DEVICE_SECRET:-fleettrack-local-device}
       RECONSTRUCTION_URL: http://reconstruction:8000

@@ -25,11 +25,10 @@ aside { background: var(--nav); color: #e7eefb; padding: 26px 16px; display: fle
 .brand { display: flex; align-items: center; gap: 11px; font-size: 1.18rem; font-weight: 750; padding-left: 9px; }
 .brand-mark { width: 35px; height: 35px; border-radius: 10px; background: #296be3; color: white; display: inline-grid; place-items: center; font-weight: 850; font-size: 1.12rem; }
 nav { display: grid; gap: 5px; }
-nav button, .driver-link, .quiet { border: 0; border-radius: 8px; padding: 11px; text-align: left; background: transparent; color: #adbed4; text-decoration: none; }
+nav button, .quiet { border: 0; border-radius: 8px; padding: 11px; text-align: left; background: transparent; color: #adbed4; text-decoration: none; }
 nav button { display: flex; align-items: center; gap: 11px; }
 nav button span { width: 22px; color: #96baff; font-size: 1.1rem; text-align: center; }
-nav button[aria-current], nav button:hover, .driver-link:hover { color: white; background: #233755; }
-.driver-link { margin-top: 6px; border-top: 1px solid #35445a; }
+nav button[aria-current], nav button:hover { color: white; background: #233755; }
 .sign-out { margin-top: auto; }
 .workspace { width: min(100%, 1680px); padding: 31px; min-width: 0; }
 .workspace-head { display: flex; justify-content: space-between; gap: 20px; align-items: center; margin-bottom: 24px; }
@@ -94,7 +93,7 @@ small { font-size: .71rem; color: var(--muted); }
   aside { padding: 12px; display: grid; grid-template-columns: 1fr auto; gap: 9px; }
   nav { grid-row: 2; grid-column: 1 / -1; display: flex; overflow: auto; gap: 3px; }
   nav button { white-space: nowrap; padding: 8px; font-size: .84rem; }
-  nav button span, .driver-link { display: none; }
+  nav button span { display: none; }
   .sign-out { margin: 0; }
   .workspace { padding: 15px; }
   .workspace-head { align-items: flex-start; }

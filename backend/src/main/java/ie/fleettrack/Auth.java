@@ -2,6 +2,7 @@ package ie.fleettrack;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import javax.crypto.spec.SecretKeySpec;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -14,6 +15,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
@@ -37,8 +40,11 @@ class SecurityConfiguration {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(rules -> rules
                 .requestMatchers("/actuator/health", "/api/login", "/internal/**", "/ws").permitAll()
-                .anyRequest().authenticated())
-            .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> {})).build();
+                .requestMatchers("/api/phone/**").hasRole("DRIVER")
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .anyRequest().hasAnyRole("ADMIN", "OPERATOR"))
+            .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(token ->
+                new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + token.getClaimAsString("role"))))))).build();
     }
 }
 
@@ -71,6 +77,6 @@ class Auth {
             .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
             .claim("org", user.get("organization_id")).claim("role", user.get("role")).build();
         return Map.of("token", encoder.encode(JwtEncoderParameters.from(
-            JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue());
+            JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue(), "role", (String) user.get("role"));
     }
 }

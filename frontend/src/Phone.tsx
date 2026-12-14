@@ -127,7 +127,6 @@ export function Phone({ token, account, signOut }: { token: string; account: str
       {last && <p className="coordinates">{last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
       <div className="phone-stats"><div><strong>{sent}</strong><span>Confirmed</span></div><div><strong>{pending}</strong><span>On this phone</span></div></div>
       {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" onClick={start}>Start sharing GPS</button>}
-      <a href="/">Open fleet dashboard</a>
     </div>
   </main>;
 }

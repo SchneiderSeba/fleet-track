@@ -65,7 +65,7 @@ export function Administration({token}: {token: string}) {
         {vehicles.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       {tab === "users" && <>
         <label>Email<input name="email" type="email" required defaultValue={editing?.email} /></label>
-        <label>Role<select name="role" defaultValue={editing?.role ?? "OPERATOR"}><option>OPERATOR</option><option>ADMIN</option></select></label>
+        <label>Role<select name="role" defaultValue={editing?.role ?? "OPERATOR"}><option>DRIVER</option><option>OPERATOR</option><option>ADMIN</option></select></label>
         <label>Password<input name="password" type="password" autoComplete="new-password" required={!editing} minLength={10} /></label>
       </>}
       <div className="form-buttons"><button className="primary" disabled={busy}>Save</button>

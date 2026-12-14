@@ -37,14 +37,21 @@ class Telemetry {
     }
 
     @Bean ApplicationRunner seed(BCryptPasswordEncoder passwords,
-        @Value("${FLEET_PASSWORD}") String password) {
+        @Value("${FLEET_PASSWORD}") String password,
+        @Value("${FLEET_DRIVER_PASSWORD:}") String driverPassword) {
         return args -> tx.executeWithoutResult(status -> {
             db.update("INSERT INTO organizations VALUES ('demo', 'Dublin Operations') ON CONFLICT DO NOTHING");
             db.update("INSERT INTO fleets VALUES ('demo', 'dublin', 'Dublin fleet') ON CONFLICT DO NOTHING");
             db.update("""
                 INSERT INTO users (organization_id,email,password_hash,role)
-                VALUES ('demo','operator@fleettrack.local',?,'ADMIN') ON CONFLICT DO NOTHING
+                VALUES ('demo','admin@fleettrack.local',?,'ADMIN') ON CONFLICT DO NOTHING
                 """, passwords.encode(password));
+            if (!driverPassword.isBlank()) {
+                db.update("""
+                    INSERT INTO users (organization_id,email,password_hash,role)
+                    VALUES ('demo','driver@fleettrack.local',?,'DRIVER') ON CONFLICT DO NOTHING
+                    """, passwords.encode(driverPassword));
+            }
         });
     }
 

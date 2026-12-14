@@ -92,7 +92,7 @@ class Administration {
 
     private void saveUser(Jwt jwt, String id, Asset user) {
         if (user.email() == null || !user.email().matches("[^@\\s]+@[^@\\s]+") || user.email().length() > 254
-            || user.role() == null || !List.of("ADMIN","OPERATOR").contains(user.role())) {
+            || user.role() == null || !List.of("ADMIN","OPERATOR","DRIVER").contains(user.role())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String org = jwt.getClaimAsString("org");

@@ -24,14 +24,14 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Abre [FleetTrack local](http://localhost:3000). La cuenta local inicial es `operator@fleettrack.local` y la contraseña de demo es `fleettrack-demo`, salvo que se haya definido `FLEET_PASSWORD` antes de inicializar la base. El simulador obtiene su primera ruta del [extracto versionado de OpenStreetMap para Dublín](reconstruction-service/MAP_DATA.md).
+Abre [FleetTrack local](http://localhost:3000). Las credenciales locales son `admin@fleettrack.local` con `fleettrack-demo` y `driver@fleettrack.local` con `fleettrack-driver`. Las variables `FLEET_PASSWORD` y `FLEET_DRIVER_PASSWORD` permiten elegir otras contraseñas antes de inicializar la base. El simulador obtiene su primera ruta del [extracto versionado de OpenStreetMap para Dublín](reconstruction-service/MAP_DATA.md).
 
 ## Probar el GPS del teléfono
 
 - [Página HTTPS Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver)
 - [Dashboard de FleetTrack](https://frontend-production-6f9f1183.up.railway.app/)
 
-En Railway, el usuario inicial es `operator@fleettrack.local`. La contraseña de prueba se encuentra en la variable `FLEET_PASSWORD` del [servicio backend](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b/service/653d7e99-1a3a-4e37-b168-511c7f70a8dd?environmentId=6c8f4a9a-15aa-45a2-a724-b27fac9f2244).
+En Railway, usa `driver@fleettrack.local` para enviar GPS y `admin@fleettrack.local` para monitorear y administrar. Las contraseñas están en `FLEET_DRIVER_PASSWORD` y `FLEET_PASSWORD`, respectivamente, en el [servicio backend](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b/service/653d7e99-1a3a-4e37-b168-511c7f70a8dd?environmentId=6c8f4a9a-15aa-45a2-a724-b27fac9f2244). La cuenta `admin@fleettrack.local` conserva la contraseña de la antigua cuenta de demo `operator@fleettrack.local`.
 
 1. Abre `/driver` del dominio HTTPS del frontend en el teléfono e inicia sesión con la cuenta de prueba.
 2. Toca **Start sharing GPS** y concede permiso de ubicación. Mantén la página en primer plano y la pantalla activa durante la prueba.
@@ -58,4 +58,4 @@ Usa las variables de referencia de Compose y direcciones privadas `<servicio>.ra
 
 ## Prueba de integración GPS
 
-Ejecuta `python tests/integration/phone_gps.py` con los contenedores activos. Se pueden definir `FLEET_TEST_URL`, `FLEET_TEST_EMAIL` y `FLEET_TEST_PASSWORD` para apuntar a otro entorno. La prueba envía una posición de ejemplo mediante la API móvil, verifica su confirmación y comprueba que un reenvío no duplica el historial.
+Ejecuta `python tests/integration/phone_gps.py` con los contenedores activos. Para otro entorno, configura `FLEET_TEST_URL`, `FLEET_TEST_EMAIL`, `FLEET_TEST_PASSWORD`, `FLEET_TEST_DRIVER_EMAIL` y `FLEET_TEST_DRIVER_PASSWORD`. La prueba verifica los permisos de ambos usuarios, confirma una lectura enviada por el conductor y comprueba que el administrador la ve una sola vez en el historial.

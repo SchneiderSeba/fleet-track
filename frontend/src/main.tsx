@@ -14,7 +14,7 @@ type Vehicle = Point & { id: string; name: string; fleet: string | null; connect
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[] };
-type Session = {email: string; token: string};
+type Session = {email: string; token: string; role: "ADMIN" | "OPERATOR" | "DRIVER"};
 const queryClient = new QueryClient();
 const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration"];
 const colors: Record<string, string> = { CONFIRMED: "#179779", RECOVERED: "#377fee", ESTIMATED: "#ea842f" };
@@ -34,8 +34,9 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
     setBusy(true);
     setError("");
     try {
-      const { token } = await api<{token: string}>("/login", undefined, { method: "POST", body: JSON.stringify({ email, password }) });
-      onLogin({ email, token });
+      const { token, role } = await api<Pick<Session, "token" | "role">>("/login", undefined,
+        { method: "POST", body: JSON.stringify({ email, password }) });
+      onLogin({ email, token, role });
     } catch (error) {
       setError((error as Error).message);
     } finally { setBusy(false); }
@@ -43,7 +44,7 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
   return <main className="phone-page"><form className="phone-card" onSubmit={submit}>
     <header><span className="brand-mark">F</span><strong>FleetTrack</strong></header>
     <h1>{phone ? "Driver GPS" : "Fleet operations"}</h1>
-    <p>Sign in with your FleetTrack account.</p>
+    <p>{phone ? "Use your driver account to share your GPS." : "Use your fleet account to monitor vehicles."}</p>
     <label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
     <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
     {error && <p className="error" role="alert">{error}</p>}
@@ -208,11 +209,20 @@ function Simulation({ token }: { token: string }) {
 
 function App() {
   const mobile = window.location.pathname === "/driver" || window.location.pathname === "/driver/";
-  const [session, setSession] = useState<Session | null>(() => JSON.parse(sessionStorage.getItem("fleettrack-session") || "null"));
+  const [session, setSession] = useState<Session | null>(() => {
+    const stored = JSON.parse(sessionStorage.getItem("fleettrack-session") || "null") as Session | null;
+    return stored?.role ? stored : null;
+  });
+  useEffect(() => {
+    if (!session) return;
+    if (session.role === "DRIVER" && !mobile) window.location.replace("/driver");
+    if (session.role !== "DRIVER" && mobile) window.location.replace("/");
+  }, [session, mobile]);
   function signOut() { sessionStorage.removeItem("fleettrack-session"); queryClient.clear(); setSession(null); }
   if (!session) return <Login phone={mobile} onLogin={value => {
     sessionStorage.setItem("fleettrack-session", JSON.stringify(value)); setSession(value);
   }} />;
+  if ((session.role === "DRIVER") !== mobile) return null;
   if (mobile) return <Phone token={session.token} account={session.email} signOut={signOut} />;
   return <ControlRoom session={session} signOut={signOut} />;
 }
@@ -252,12 +262,11 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
     <aside><div className="brand"><span className="brand-mark">F</span>FleetTrack</div>
       <nav aria-label="Main navigation">{pages.map((item, index) => <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
         <span aria-hidden="true">{["◫","◷","⌁","▷","⚙"][index]}</span>{item}</button>)}</nav>
-      <a className="driver-link" href="/driver">⌖ &nbsp; Driver GPS</a>
       <button className="quiet sign-out" onClick={signOut}>Sign out</button>
     </aside>
     <main className="workspace">
       <header className="workspace-head"><div><h1>{page === "Overview" ? "Fleet overview" : page}</h1>
-        <p>{page === "Overview" ? "Live tracking and fleet status" : "Dublin Operations"}</p></div><a className="secondary" href="/driver">Open Driver GPS</a></header>
+        <p>{page === "Overview" ? "Live tracking and fleet status" : "Dublin Operations"}</p></div></header>
       {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
       {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId} />}
       {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}

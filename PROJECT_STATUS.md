@@ -14,6 +14,7 @@ Estado · Implementación inicial y pruebas de integración
 - GitHub Actions verificó el registro de un teléfono de prueba, el envío por Traccar, la persistencia en PostgreSQL y la deduplicación. [Ejecución de CI](https://github.com/SchneiderSeba/fleet-track/actions/runs/49335449093)
 - El extracto de Dublín cargó 6.769 nodos viales. LeuvenMapMatching reconstruyó tres recortes cortos de prueba. Sigue pendiente el informe de precisión del plan.
 - Se aprovisionó el [proyecto de Railway](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b) con siete servicios y volúmenes separados. Se verificó en el navegador la pantalla HTTPS de [Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver).
+- Se verificó en Railway la revisión `554336f` con los siete servicios activos. La prueba HTTPS registró un dispositivo, guardó una lectura ficticia en PostgreSQL mediante Traccar y comprobó que reenviarla mantenía una sola posición.
 
 ## Pendiente
 
@@ -40,4 +41,4 @@ La implementación usa el reenvío JSON de Traccar para la ingesta en vivo. Post
 
 ## Próximo hito
 
-Verificar el flujo GPS de extremo a extremo desde el dominio HTTPS y registrar el resultado de la prueba con un navegador móvil físico.
+Verificar captura y permisos en un teléfono físico, incluidos el inicio y la detención de la lectura.

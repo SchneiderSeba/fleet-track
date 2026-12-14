@@ -36,6 +36,10 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     @Override protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
         try {
             var token = decoder.decode(message.getPayload());
+            if (!java.util.List.of("ADMIN", "OPERATOR").contains(token.getClaimAsString("role"))) {
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
             clients.computeIfPresent(session.getId(), (id, client) -> new Client(session, client.started(), token));
         } catch (JwtException | IllegalArgumentException rejected) {
             session.close(CloseStatus.POLICY_VIOLATION);

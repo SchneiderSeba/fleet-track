@@ -15,6 +15,19 @@ El monorepo contiene contenedores independientes para el frontend, el backend, e
 | [docs/adr/](docs/adr/README.md) | Decisiones arquitectónicas |
 | [AGENTS.md](AGENTS.md) | Instrucciones de trabajo para Codex |
 
+### Guías por módulo
+
+| Módulo | Guía |
+| --- | --- |
+| Backend | [API, permisos y telemetría](backend/README.md) |
+| Frontend | [Panel, mapas y captura móvil](frontend/README.md) |
+| Simulador | [Generación y sincronización de lecturas](simulator/README.md) |
+| Reconstrucción | [Estimación de rutas y red vial](reconstruction-service/README.md) |
+| Traccar | [Entrada OsmAnd y reenvío](infrastructure/traccar/README.md) |
+| PostgreSQL/PostGIS | [Servicio](infrastructure/postgres/README.md) y [entidades, relaciones y flujo de datos](DataBase.md) |
+| Redis | [Avisos de procesamiento](infrastructure/redis/README.md) |
+| Integración | [Pruebas del flujo GPS](tests/README.md) |
+
 ## Ejecución local
 
 Instala Docker con Docker Compose y ejecuta desde la raíz del proyecto. Puedes copiar `.env.example` a `.env` para cambiar la configuración de demo.

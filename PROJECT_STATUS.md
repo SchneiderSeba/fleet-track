@@ -8,6 +8,7 @@ Estado · Implementación inicial y pruebas de integración
 
 - Se preservó la especificación original en [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 - Se prepararon el [plan por fases](ROADMAP.md), la [arquitectura propuesta](ARCHITECTURE.md) y los [ADR iniciales](docs/adr/README.md).
+- Se documentaron los módulos con diagramas de flujo y enlaces al código. Se verificaron los enlaces locales y la cobertura del [índice de guías](README.md#guías-por-módulo).
 - Se revisaron las API, licencias y documentación de Traccar y LeuvenMapMatching.
 - Se creó el repositorio privado `SchneiderSeba/fleet-track` y se separaron los siete servicios.
 - Se añadió `/driver` para capturar ubicación, registrar el teléfono en Traccar y confirmar cada posición guardada. La prueba de integración verifica el recorrido con una posición de ejemplo.

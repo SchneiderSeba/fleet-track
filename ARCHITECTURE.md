@@ -2,6 +2,8 @@
 
 Diseño propuesto para el MVP. El [plan de desarrollo](ROADMAP.md) indica cuándo verificar cada contrato y los [ADR](docs/adr/README.md) registran sus decisiones.
 
+La implementación inicial usa reenvío JSON de Traccar para el flujo en vivo y una bandeja de entrada en PostgreSQL para recuperar trabajos. El adaptador de reconciliación por REST descrito en este documento sigue pendiente.
+
 ## Servicios y propietarios de datos
 
 | Componente | Responsabilidad |
@@ -48,6 +50,10 @@ La entrada autenticada representa el límite de confianza del simulador. Su impl
 - Spring Boot envía a `POST /api/v1/reconstruct` el `gapId`, duración, anclas y observaciones de contexto. FastAPI devuelve estado, geometría estimada si existe, puntuación heurística, distancia, tiempo de proceso, alternativas viables y advertencias, según el contrato de la especificación. El trabajo registra la versión del grafo y de la heurística. Un fallo de servicio devuelve el trabajo a reintento acotado y puede terminar en `FAILED`. La falta de evidencia termina en `UNKNOWN`.
 - Los datos reales (`CONFIRMED` o `RECOVERED`) y las estimaciones (`ESTIMATED`) tienen persistencia propia. Un tramo `UNKNOWN` se representa por sus límites temporales y causa, sin inventar geometría. Si llegan mediciones posteriores, el backend marca como `SUPERSEDED` el resultado afectado y reconstruye, cuando proceda, los subtramos restantes. Una respuesta solo puede publicarse si el hueco sigue en la revisión solicitada.
 - La verdad de referencia se expone exclusivamente al flujo de evaluación. Los trabajos de reconstrucción reciben únicamente observaciones disponibles, datos derivados de ellas y el grafo vial.
+
+## Captura con un teléfono
+
+La ruta HTTPS `/driver` pide permiso de geolocalización y captura lecturas mientras la página está activa. Cada navegador conserva un identificador y una cola local acotada. Un usuario con sesión puede registrar su dispositivo y enviar las posiciones a Spring Boot. El backend resuelve la identidad del teléfono a partir de la organización, el usuario y el navegador, registra el dispositivo en Traccar y envía la lectura por OsmAnd. El navegador reintenta con el mismo identificador hasta que el endpoint confirma la posición comprometida en PostgreSQL.
 
 ## Datos y acceso
 

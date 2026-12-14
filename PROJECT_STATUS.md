@@ -11,6 +11,9 @@ Estado · Implementación inicial y pruebas de integración
 - Se revisaron las API, licencias y documentación de Traccar y LeuvenMapMatching.
 - Se creó el repositorio privado `SchneiderSeba/fleet-track` y se separaron los siete servicios.
 - Se añadió `/driver` para capturar ubicación, registrar el teléfono en Traccar y confirmar cada posición guardada. La prueba de integración verifica el recorrido con una posición de ejemplo.
+- GitHub Actions verificó el registro de un teléfono de prueba, el envío por Traccar, la persistencia en PostgreSQL y la deduplicación. [Ejecución de CI](https://github.com/SchneiderSeba/fleet-track/actions/runs/49335449093)
+- El extracto de Dublín cargó 6.769 nodos viales. LeuvenMapMatching reconstruyó tres recortes cortos de prueba. Sigue pendiente el informe de precisión del plan.
+- Se aprovisionó el [proyecto de Railway](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b) con siete servicios y volúmenes separados. Se verificó en el navegador la pantalla HTTPS de [Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver).
 
 ## Pendiente
 
@@ -20,7 +23,7 @@ Estado · Implementación inicial y pruebas de integración
 | 2. Seguimiento en vivo | Ingesta, geolocalización móvil y mapa inicial. Validación en curso |
 | 3. Resiliencia y detección de huecos | Cola persistente, confirmaciones, estados y detector inicial. Pendiente completar reconciliación histórica |
 | 4. Reconstrucción de rutas | Grafo de Dublín y HMM inicial. Pendientes evaluación comparativa, restricciones de giro y alternativas |
-| 5. Producto operable | Histórico, analítica básica y controles. Pendientes administración completa, viajes y alertas |
+| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes gestión completa de viajes y alertas |
 | 6. Validación y entrega | Pendientes matriz completa, rendimiento y prueba con un móvil físico |
 
 ## Validaciones y decisiones abiertas

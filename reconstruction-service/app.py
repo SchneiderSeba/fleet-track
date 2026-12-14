@@ -181,3 +181,15 @@ def route(seed: int = Query(1, ge=1, le=100)):
         if sum(distance(a, b) for a, b in zip(path, path[1:])) > 600:
             return path
     raise HTTPException(503, "No connected route in the extract")
+
+
+if __name__ == "__main__":
+    import socket
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8000"))
+    if os.getenv("BIND_HOST") == "::":
+        with socket.create_server(("::", port), family=socket.AF_INET6, dualstack_ipv6=True) as listener:
+            uvicorn.Server(uvicorn.Config(app, host="::", port=port)).run(sockets=[listener])
+    else:
+        uvicorn.run(app, host="0.0.0.0", port=port)

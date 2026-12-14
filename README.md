@@ -28,6 +28,11 @@ Abre [FleetTrack local](http://localhost:3000). La cuenta local inicial es `oper
 
 ## Probar el GPS del teléfono
 
+- [Página HTTPS Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver)
+- [Dashboard de FleetTrack](https://frontend-production-6f9f1183.up.railway.app/)
+
+En Railway, el usuario inicial es `operator@fleettrack.local`. La contraseña de prueba se encuentra en la variable `FLEET_PASSWORD` del [servicio backend](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b/service/653d7e99-1a3a-4e37-b168-511c7f70a8dd?environmentId=6c8f4a9a-15aa-45a2-a724-b27fac9f2244).
+
 1. Abre `/driver` del dominio HTTPS del frontend en el teléfono e inicia sesión con la cuenta de prueba.
 2. Toca **Start sharing GPS** y concede permiso de ubicación. Mantén la página en primer plano y la pantalla activa durante la prueba.
 3. En el dashboard, busca **Driver phone**. **Confirmed** en la página móvil cuenta las lecturas confirmadas por FleetTrack. **On this phone** cuenta las lecturas pendientes en el navegador.

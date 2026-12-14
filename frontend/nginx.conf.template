@@ -3,6 +3,8 @@ server {
   listen ${PORT};
   listen [::]:${PORT};
   server_name _;
+  resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+  set $fleet_backend http://${BACKEND_HOST};
   root /usr/share/nginx/html;
   add_header Permissions-Policy "geolocation=(self)" always;
   add_header X-Content-Type-Options nosniff always;
@@ -12,11 +14,11 @@ server {
   location = /api/login {
     limit_req zone=fleet_login burst=8 nodelay;
     limit_req_status 429;
-    proxy_pass http://${BACKEND_HOST};
+    proxy_pass $fleet_backend;
   }
-  location /api/ { proxy_pass http://${BACKEND_HOST}; proxy_set_header Host $host; }
+  location /api/ { proxy_pass $fleet_backend; proxy_set_header Host $host; }
   location = /ws {
-    proxy_pass http://${BACKEND_HOST};
+    proxy_pass $fleet_backend;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;

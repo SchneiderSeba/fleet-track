@@ -6,5 +6,6 @@ COPY . .
 RUN npm run build
 FROM nginx:1.28-alpine
 ENV PORT=8080
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html

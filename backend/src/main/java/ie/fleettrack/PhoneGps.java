@@ -38,7 +38,7 @@ class PhoneGps {
         osmand = RestClient.builder().baseUrl(osmandUrl).requestFactory(factory).build();
     }
 
-    private String device(Jwt jwt, UUID browser) {
+    static String device(Jwt jwt, UUID browser) {
         String identity = jwt.getClaimAsString("org") + "|" + jwt.getSubject() + "|" + browser;
         return "phone-" + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
     }

@@ -19,6 +19,7 @@ FleetTrack usa **PostgreSQL 16 con PostGIS** para guardar la flota, las posicion
 | `reconstruction_attempts` | Intervalos con datos faltantes, estado del intento y resultado estimado en JSONB | Cada fila pertenece a un dispositivo. Puede haber varias versiones históricas y como máximo una activa por intervalo |
 | `simulation_settings` | Estado y parámetros del simulador en JSONB | Una fila por organización |
 | `audit_logs` | Actor, acción y hora de operaciones administrativas y de simulación | Cada fila pertenece a una organización |
+| `trips` | Plan, paradas ordenadas, instrucciones, horarios previstos y marcas de salida y llegada | Referencia al vehículo, a la cuenta del conductor y, tras iniciar, al dispositivo GPS de la misma organización |
 
 ```mermaid
 erDiagram
@@ -32,6 +33,9 @@ erDiagram
     FLEETS o|--o{ VEHICLES : agrupa
     DRIVERS o|--o{ VEHICLES : se_asigna
     VEHICLES ||--o| DEVICES : tiene
+    VEHICLES ||--o{ TRIPS : realiza
+    USERS ||--o{ TRIPS : conduce
+    DEVICES o|--o{ TRIPS : reporta
     DEVICES ||--o{ TELEMETRY_INBOX : envia
     DEVICES ||--o{ GPS_POSITIONS : genera
     DEVICES ||--o{ SIGNAL_EVENTS : reporta
@@ -96,5 +100,6 @@ LIMIT 100;
 - [V1](backend/src/main/resources/db/migration/V1__fleettrack.sql) crea las tablas, activa PostGIS y añade los índices.
 - [V2](backend/src/main/resources/db/migration/V2__driver_role.sql) incorpora el rol `DRIVER` y migra la cuenta de administración inicial.
 - [V3](backend/src/main/resources/db/migration/V3__retire_simulator_demo_data.sql) detiene la simulación existente y retira sus vehículos y registros identificados. Los dispositivos de teléfono conservan sus datos.
+- [V4](backend/src/main/resources/db/migration/V4__trip_assignments.sql) incorpora la planificación de viajes y limita a uno los viajes activos por conductor y por vehículo.
 
 Ver también [ARCHITECTURE.md](ARCHITECTURE.md) para los contratos entre servicios y [README.md](README.md) para la ejecución local.

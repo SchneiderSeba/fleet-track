@@ -9,6 +9,8 @@ Estado · Implementación inicial y pruebas de integración
 - Se preservó la especificación original en [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 - Se prepararon el [plan por fases](ROADMAP.md), la [arquitectura propuesta](ARCHITECTURE.md) y los [ADR iniciales](docs/adr/README.md).
 - Se documentaron los módulos con diagramas de flujo y enlaces al código. Se verificaron los enlaces locales y la cobertura del [índice de guías](README.md#guías-por-módulo).
+- Se añadió el [listado de prioridades](TODO.md) y se implementaron la asignación y el seguimiento de viajes. Docker Compose aplicó la migración V4 y la prueba de integración verificó creación, visibilidad por conductor, aislamiento entre organizaciones, salida, ubicación persistida, llegada y reintentos. La estimación usa el horario planificado y el retraso de salida.
+- Se aplicó un estilo común al panel, las secciones de administración y la vista del conductor. La navegación del panel se verificó en Brave y se comprobó el ancho de 390 px en Viajes y Driver GPS.
 - Se revisaron las API, licencias y documentación de Traccar y LeuvenMapMatching.
 - Se creó el repositorio privado `SchneiderSeba/fleet-track` y se separaron los siete servicios.
 - Se añadió `/driver` para capturar ubicación, registrar el teléfono en Traccar y confirmar cada posición guardada. La prueba de integración verifica el recorrido con una posición de ejemplo.

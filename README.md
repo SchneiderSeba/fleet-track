@@ -53,6 +53,15 @@ En Railway, usa `driver@fleettrack.local` para enviar GPS y `admin@fleettrack.lo
 
 El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve para comprobar la interfaz en el mismo ordenador. El móvil debe abrir la URL HTTPS de Railway. La creación del dispositivo exige iniciar sesión y cada navegador registra su propia identidad.
 
+## Planificar y seguir un viaje
+
+1. Como administrador, abre **Trips**, elige un vehículo y una cuenta de conductor, y registra origen, destino, paradas, instrucciones y horas previstas.
+2. Como conductor, abre **Driver GPS → My trips**, selecciona tu asignación y pulsa **Start trip** desde el teléfono que emitirá la ubicación. Activa **Start sharing GPS** para enviar posiciones durante el viaje.
+3. Como administrador, selecciona el viaje en **Trip tracking** para ver la última posición registrada dentro del viaje, la hora del punto y las horas previstas y reales.
+4. Como conductor, pulsa **Mark arrival** cuando llegues. FleetTrack registra la hora en el servidor. Usa **Stop sharing** para detener la captura.
+
+La estimación se basa en el horario previsto y se ajusta si la salida se retrasa. Consulta las [prioridades](TODO.md) para los siguientes módulos.
+
 ## Servicios en Railway
 
 En **Overview**, selecciona un dispositivo en el mapa o en la lista para dibujar sus últimas 24 horas con datos. **Route history** abre la vista con filtros de fecha. Los tramos estimados y las conexiones entre lecturas distantes se muestran con líneas discontinuas.

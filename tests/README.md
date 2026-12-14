@@ -16,4 +16,4 @@ Con los servicios locales iniciados, ejecuta desde la raíz:
 python tests/integration/phone_gps.py
 ```
 
-La [definición de CI](../.github/workflows/ci.yml) levanta los contenedores antes de ejecutar la prueba y recoge los logs en caso de fallo. La prueba registra un dispositivo y escribe posiciones, por lo que las comprobaciones normales se ejecutan contra el entorno local o de CI.
+La [definición de CI](../.github/workflows/ci.yml) levanta los contenedores, carga una [segunda organización de prueba](integration/trip_organizations.sql) y recoge los logs en caso de fallo. La prueba registra un dispositivo, escribe posiciones y comprueba la asignación y el ciclo de un viaje. Con `FLEET_TEST_CROSS_ORG=1` comprueba también el aislamiento entre organizaciones. Usa un entorno local o de CI para estas comprobaciones.

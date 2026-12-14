@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { DriverTrips } from "./Trips";
+import { Icon } from "./Icon";
 
 type Sample = {
   eventId: string; sequence: number; recordedAt: string; latitude: number; longitude: number;
@@ -21,6 +23,17 @@ export function Phone({ token, account, signOut }: { token: string; account: str
   const browser = useRef("");
   const sending = useRef(false);
   const enrolled = useRef(false);
+
+  async function registerPhone() {
+    const id = browser.current;
+    if (!id) throw new Error("Open this page over HTTPS to register your phone.");
+    if (!enrolled.current) {
+      const device = await api<{ label: string }>("/phone/devices/" + id, token, { method: "POST" });
+      enrolled.current = true;
+      setLabel(device.label);
+    }
+    return id;
+  }
 
   function getQueue(): Sample[] {
     return JSON.parse(localStorage.getItem(key + ":queue") || "[]") as Sample[];
@@ -120,13 +133,14 @@ export function Phone({ token, account, signOut }: { token: string; account: str
 
   return <main className="phone-page">
     <div className="phone-card">
-      <header><span className="brand-mark">F</span><strong>FleetTrack</strong><button className="quiet" onClick={signOut}>Sign out</button></header>
+      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong><button className="quiet with-icon" onClick={signOut}><Icon name="logout" />Sign out</button></header>
       <h1>Driver GPS</h1>
       <p>Share this phone’s location with your fleet. Keep this page open and the screen awake while testing.</p>
       <div className="phone-status" role="status"><strong>{label || "This phone"}</strong><span>{message}</span></div>
       {last && <p className="coordinates">{last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
       <div className="phone-stats"><div><strong>{sent}</strong><span>Confirmed</span></div><div><strong>{pending}</strong><span>On this phone</span></div></div>
       {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" onClick={start}>Start sharing GPS</button>}
+      <DriverTrips token={token} registerPhone={registerPhone} />
     </div>
   </main>;
 }

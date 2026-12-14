@@ -9,6 +9,7 @@ Spring Boot coordina la autenticación, el registro de dispositivos, la recepci�
 | [PhoneGps.java](src/main/java/ie/fleettrack/PhoneGps.java) | Registra el teléfono en FleetTrack y Traccar, remite las lecturas por OsmAnd y consulta su confirmación |
 | [Telemetry.java](src/main/java/ie/fleettrack/Telemetry.java) | Recibe el reenvío de Traccar, guarda eventos, procesa pendientes y confirma eventos del simulador |
 | [Tracking.java](src/main/java/ie/fleettrack/Tracking.java) | Estado de dispositivos, historial, analítica, configuración de simulación y coordinación de reconstrucciones |
+| [Trips.java](src/main/java/ie/fleettrack/Trips.java) | Asigna viajes y guarda salida, llegada y dispositivo GPS de seguimiento |
 | [LiveUpdates.java](src/main/java/ie/fleettrack/LiveUpdates.java) | Valida el JWT del WebSocket y envía avisos periódicos para refrescar el panel |
 | [Administration.java](src/main/java/ie/fleettrack/Administration.java) | Gestiona flotas, vehículos, conductores, dispositivos y usuarios con alcance por organización |
 
@@ -36,5 +37,6 @@ El procesador deduplica por dispositivo y evento. Guarda el punto y marca la ent
 - `POST /api/login` devuelve un JWT y el rol. `DRIVER` usa `/api/phone/**`. `ADMIN` y `OPERATOR` consultan la flota. La administración y los cambios de simulación requieren `ADMIN`.
 - `GET /api/vehicles` devuelve vehículos y su última lectura. `GET /api/vehicles/{id}/history` acepta `from` y `to` y devuelve puntos ordenados, señales e intentos. Sin fechas usa las 24 horas anteriores al último punto. Devuelve hasta 10.000 puntos e indica si el intervalo se truncó.
 - `/internal/**` usa una clave de servicio y queda fuera del proxy público. `/ws` envía avisos de refresco. El contenido de la flota se consulta por REST con los permisos de la sesión.
+- `/api/admin/trips` permite crear y monitorear viajes de la organización. `/api/phone/trips` lista los viajes de la cuenta autenticada y permite registrar salida y llegada. El teléfono que inicia el viaje es la fuente de las posiciones del viaje.
 
 Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](../docker-compose.yml) y la [prueba de integración GPS](../tests/README.md).

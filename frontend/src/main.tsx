@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { api } from "./api";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
+import { AdminTrips } from "./Trips";
+import { Icon, type IconName } from "./Icon";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
@@ -16,7 +18,11 @@ type Attempt = { id: number; start_at: string; end_at: string; status: string; a
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
 type Session = {email: string; token: string; role: "ADMIN" | "OPERATOR" | "DRIVER"};
 const queryClient = new QueryClient();
-const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration"];
+const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips"];
+const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation"];
+const metricLabels = ["Total vehicles", "Online", "Offline", "GPS signal losses"];
+const metricIcons: IconName[] = ["truck", "wifi", "offline", "signal"];
+const metricColors = ["teal", "green", "red", "amber"];
 const colors: Record<string, string> = { CONFIRMED: "#179779", RECOVERED: "#377fee", ESTIMATED: "#ea842f" };
 const dublin: [number, number] = [53.3498, -6.2603];
 const position = (point: Point): [number, number] => [point.latitude, point.longitude];
@@ -42,7 +48,7 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
     } finally { setBusy(false); }
   }
   return <main className="phone-page"><form className="phone-card" onSubmit={submit}>
-    <header><span className="brand-mark">F</span><strong>FleetTrack</strong></header>
+    <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong></header>
     <h1>{phone ? "Driver GPS" : "Fleet operations"}</h1>
     <p>{phone ? "Use your driver account to share your GPS." : "Use your fleet account to monitor vehicles."}</p>
     <label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
@@ -105,8 +111,9 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
     if (last && lastPoint?.[0] === startPoint[0] && lastPoint?.[1] === startPoint[1]) last.push(position(point));
     else paths.push([startPoint, position(point)]);
   });
-  return <MapContainer center={dublin} zoom={14} scrollWheelZoom={false}>
+  return <MapContainer center={dublin} zoom={14} scrollWheelZoom={false} zoomControl={false}>
     <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
+    <ZoomControl position="bottomright" />
     <MapFocus target={selected} history={history} range={range} />
     {Object.entries(lines).map(([style, paths]) => <Polyline key={style} positions={paths}
       pathOptions={{ color: colors[style] ?? "#526379", dashArray: style === "BETWEEN" ? "3 7" : undefined, weight: 5 }} />)}
@@ -131,32 +138,57 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
   </MapContainer>;
 }
 
-function Dashboard({ vehicles, attempts, selected, select, token, openHistory }: {
+function Trend({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const low = Math.min(...values);
+  const spread = Math.max(...values) - low;
+  const path = values.map((value, index) => [
+    2 + index * 106 / (values.length - 1), spread ? 32 - (value - low) * 28 / spread : 22,
+  ]);
+  const points = path.map(point => point.join(",")).join(" ");
+  const last = path[path.length - 1];
+  return <svg className="metric-trend" viewBox="0 0 112 42" aria-hidden="true">
+    <polygon points={`2,42 ${points} 108,42`} fill="currentColor" opacity=".10" />
+    <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.75" />
+    <circle cx={last[0]} cy={last[1]} r="2.8" fill="currentColor" />
+  </svg>;
+}
+
+function Dashboard({ vehicles, attempts, selected, select, token, openHistory, updatedAt }: {
   vehicles: Vehicle[]; attempts: Attempt[]; selected?: Vehicle; select: (id: string) => void;
-  token: string; openHistory: () => void;
+  token: string; openHistory: () => void; updatedAt: number;
 }) {
   const [search, setSearch] = useState("");
   const [fleet, setFleet] = useState("");
   const filtered = vehicles.filter(item => (!fleet || item.fleet === fleet) &&
     (item.name + item.id).toLowerCase().includes(search.toLowerCase()));
-  const online = vehicles.filter(item => item.connectivity === "ONLINE").length;
-  const offline = vehicles.filter(item => item.connectivity === "OFFLINE").length;
-  const loss = vehicles.filter(item => item.gps === "LOST").length;
+  const totals = [vehicles.length, vehicles.filter(item => item.connectivity === "ONLINE").length,
+    vehicles.filter(item => item.connectivity === "OFFLINE").length, vehicles.filter(item => item.gps === "LOST").length];
+  const [history, setHistory] = useState<{ at: number; totals: number[] }[]>([]);
+  useEffect(() => {
+    if (!updatedAt) return;
+    setHistory(current => current.at(-1)?.at === updatedAt ? current : [...current.slice(-11), { at: updatedAt, totals }]);
+  }, [updatedAt]);
   const route = useRouteHistory(token, selected);
   return <>
     <section className="metrics" aria-label="Fleet totals">
-      {[["Total vehicles", vehicles.length], ["Online", online], ["Offline", offline], ["GPS signal losses", loss]].map(([label, total]) => (
-        <div className="metric" key={label}><span>{label}</span><strong>{total}</strong></div>
+      {metricLabels.map((label, index) => (
+        <div className={`metric ${metricColors[index]}`} key={label}>
+          <div className="metric-head"><span>{label}</span><span className="metric-icon"><Icon name={metricIcons[index]} /></span></div>
+          <div className="metric-bottom"><strong>{updatedAt ? totals[index] : "—"}</strong>
+            <Trend values={history.map(snapshot => snapshot.totals[index])} />
+          </div>
+        </div>
       ))}
     </section>
     <div className="dashboard">
-      <section className="panel map-panel"><div className="panel-head"><h2>{selected ? selected.name : "Live map"}</h2>
-        {selected && <button className="secondary" onClick={openHistory}>Route history</button>}</div>
+      <section className="panel map-panel"><div className="panel-head"><div className="map-heading"><h2>{selected ? selected.name : "Live map"}</h2>
+        {selected && <RouteStatus selected={selected} route={route} />}</div>
+        {selected && <button className="primary with-icon" onClick={openHistory}><Icon name="history" />Route history</button>}</div>
         <FleetMap vehicles={filtered} selected={selected} select={select} history={route.data} />
-        {selected && <RouteStatus selected={selected} route={route} />}
       </section>
-      <section className="panel roster"><div className="panel-head"><h2>Vehicles</h2><span>{filtered.length} shown</span></div>
-        <div className="filters"><input aria-label="Search vehicles" placeholder="Search vehicles" value={search} onChange={e => setSearch(e.target.value)} />
+      <section className="panel roster"><div className="panel-head"><h2>Vehicles</h2><span className="count-pill">{filtered.length} shown</span></div>
+        <div className="filters"><div className="search-field"><Icon name="search" /><input aria-label="Search vehicles" placeholder="Search vehicles" value={search} onChange={e => setSearch(e.target.value)} /></div>
           <select aria-label="Filter by fleet" value={fleet} onChange={e => setFleet(e.target.value)}>
             <option value="">All fleets</option>{[...new Set(vehicles.map(item => item.fleet))].map(item => item && <option key={item}>{item}</option>)}
           </select></div>
@@ -164,8 +196,8 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory }:
           {!filtered.length && <p className="empty">No vehicles match these filters.</p>}
           {filtered.map(item => <button key={item.id} className={"vehicle " + (selected?.id === item.id ? "selected" : "")}
             aria-pressed={selected?.id === item.id} onClick={() => select(item.id)}>
-            <span className="vehicle-icon" aria-hidden="true">⌖</span>
-            <span className="vehicle-name"><strong>{item.name}</strong><small>{item.recorded_at ? `Last fix ${time(item.recorded_at)}` : "Awaiting GPS fix"}</small></span>
+            <span className="vehicle-icon"><Icon name="truck" /></span>
+            <span className="vehicle-name"><strong>{item.name}</strong><small><Icon name="clock" />{item.recorded_at ? time(item.recorded_at) : "Awaiting GPS fix"}</small></span>
             <span className="vehicle-state"><Status value={item.connectivity} /><small>{item.gps} · {item.speed_kmh == null ? "—" : Math.round(item.speed_kmh) + " km/h"}</small></span>
           </button>)}
         </div>
@@ -316,26 +348,35 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
   const selected = vehicles.find(item => item.id === id);
   const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
   return <div className="shell">
-    <aside><div className="brand"><span className="brand-mark">F</span>FleetTrack</div>
-      <nav aria-label="Main navigation">{pages.map((item, index) => <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
-        <span aria-hidden="true">{["◫","◷","⌁","▷","⚙"][index]}</span>{item}</button>)}</nav>
-      <button className="quiet sign-out" onClick={signOut}>Sign out</button>
+    <aside><div className="brand"><span className="brand-mark"><Icon name="navigation" /></span>FleetTrack</div>
+      <nav aria-label="Main navigation">{pages.map((item, index) => (item !== "Trips" || session.role === "ADMIN") &&
+        <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
+        <Icon name={pageIcons[index]} />{item}</button>)}</nav>
+      <div className="account">
+        <span className="avatar" aria-hidden="true">{session.email.slice(0, 2).toUpperCase()}</span>
+        <div className="account-details"><strong title={session.email}>{session.email.split("@")[0]}</strong><small>{displayStatus(session.role)}</small></div>
+        <button className="quiet sign-out" title="Sign out" aria-label="Sign out" onClick={signOut}><Icon name="logout" /></button>
+      </div>
     </aside>
     <main className="workspace">
       <header className="workspace-head"><div><h1>{page === "Overview" ? "Fleet overview" : page}</h1>
-        <p>{page === "Overview" ? "Live tracking and fleet status" : "Dublin Operations"}</p></div></header>
+        {page === "Overview" && <p>Live tracking and fleet status</p>}</div>
+        {page === "Overview" && vehiclesQuery.dataUpdatedAt > 0 && <span className={`connection-pill ${connected ? "connected" : ""}`}>
+          <i />{vehiclesQuery.isError ? "Connection interrupted" : connected ? "Live" : "Polling"} · {time(new Date(vehiclesQuery.dataUpdatedAt).toISOString())}
+        </span>}</header>
       {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
       {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
-        token={session.token} openHistory={() => setPage("Trip history")} />}
+        token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
       {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
       {page === "Reconstruction" && <section className="panel">
         <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
         <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>
-          <CartesianGrid stroke="#e9eef4" vertical={false} /><XAxis dataKey="status" /><YAxis allowDecimals={false} /><Bar dataKey="count" fill="#2874d6" radius={[4,4,0,0]} />
+          <CartesianGrid stroke="#e5ebef" vertical={false} /><XAxis dataKey="status" /><YAxis allowDecimals={false} /><Bar dataKey="count" fill="#008da6" radius={[6,6,0,0]} />
         </BarChart></ResponsiveContainer></div><AttemptList attempts={attempts} />
       </section>}
       {page === "Simulation" && <Simulation token={session.token} />}
       {page === "Administration" && <Administration token={session.token} />}
+      {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} />}
     </main>
   </div>;
 }

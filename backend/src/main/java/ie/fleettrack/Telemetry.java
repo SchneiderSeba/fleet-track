@@ -171,13 +171,13 @@ class Telemetry {
         tx.executeWithoutResult(status -> {
             db.update("""
                 INSERT INTO gps_positions
-                SELECT device_id,event_id,COALESCE((payload->'attributes'->>'fleetSequence')::bigint,0),
+                SELECT device_id,event_id,COALESCE((payload->'attributes'->>'fleetSequence')::numeric::bigint,0),
                     (payload->>'fixTime')::timestamptz,delivered_at,
                     ST_SetSRID(ST_MakePoint((payload->>'longitude')::float8,(payload->>'latitude')::float8),4326),
                     (payload->>'speed')::float8*1.852,(payload->>'course')::float8,
                     (payload->>'accuracy')::float8,(payload->>'altitude')::float8,
                     CASE WHEN delivered_at-(payload->>'fixTime')::timestamptz > interval '15 seconds'
-                    OR payload->'attributes'->>'fleetRecovered' IN ('1','true')
+                    OR payload->'attributes'->>'fleetRecovered' IN ('1','1.0','true')
                     THEN 'RECOVERED' ELSE 'CONFIRMED' END
                 FROM telemetry_inbox WHERE device_id=? AND event_id=? AND processed_at IS NULL
                 ON CONFLICT DO NOTHING

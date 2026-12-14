@@ -5,6 +5,7 @@ import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { api } from "./api";
 import { Phone } from "./Phone";
+import { Administration } from "./Administration";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
@@ -267,9 +268,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
         </BarChart></ResponsiveContainer></div><AttemptList attempts={attempts} />
       </section>}
       {page === "Simulation" && <Simulation token={session.token} />}
-      {page === "Administration" && <section className="panel"><div className="panel-head"><h2>Registered vehicles</h2></div>
-        {vehicles.map(item => <div key={item.id} className="attempt"><strong>{item.name}</strong><span>{item.fleet ?? "Unassigned"}</span><code>{item.id}</code></div>)}
-      </section>}
+      {page === "Administration" && <Administration token={session.token} />}
     </main>
   </div>;
 }

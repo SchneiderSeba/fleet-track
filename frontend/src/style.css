@@ -69,6 +69,7 @@ small { font-size: .71rem; color: var(--muted); }
 .empty { padding: 16px 18px; color: var(--muted); font-size: .9rem; }
 .error { color: #a01f39; margin-bottom: 14px; }
 .settings { padding: 20px; display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.form-buttons { align-self: end; display: flex; gap: 8px; }
 .chart { padding: 20px; }
 .phone-page { min-height: 100dvh; display: grid; place-items: center; padding: 26px 15px; }
 .phone-card { width: min(100%, 440px); padding: 26px; display: grid; gap: 16px; }

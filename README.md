@@ -24,7 +24,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Abre [FleetTrack local](http://localhost:3000). La cuenta local inicial es `operator@fleettrack.local` y la contraseña de demo es `fleettrack-demo`, salvo que se haya definido `FLEET_PASSWORD` antes de inicializar la base. El simulador obtiene su primera ruta de un extracto OSM de Dublín que se guarda en el volumen de mapas.
+Abre [FleetTrack local](http://localhost:3000). La cuenta local inicial es `operator@fleettrack.local` y la contraseña de demo es `fleettrack-demo`, salvo que se haya definido `FLEET_PASSWORD` antes de inicializar la base. El simulador obtiene su primera ruta del [extracto versionado de OpenStreetMap para Dublín](reconstruction-service/MAP_DATA.md).
 
 ## Probar el GPS del teléfono
 

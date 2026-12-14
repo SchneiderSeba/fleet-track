@@ -1,3 +1,4 @@
+import gzip
 import math
 import os
 import random
@@ -58,6 +59,9 @@ def road_graph():
     path = Path(os.getenv("MAP_CACHE", "dublin.osm"))
     if path.exists():
         return parse_map(path.read_bytes())
+    snapshot = Path(__file__).with_name("dublin.osm.gz")
+    if snapshot.exists() and not os.getenv("OSM_EXTRACT_URL"):
+        return parse_map(gzip.decompress(snapshot.read_bytes()))
     url = os.getenv("OSM_EXTRACT_URL", "https://api.openstreetmap.org/api/0.6/map?bbox=" +
                     ",".join(map(str, BOUNDS)))
     request = urllib.request.Request(url, headers={"User-Agent": "FleetTrack-Dublin-MVP/0.1"})

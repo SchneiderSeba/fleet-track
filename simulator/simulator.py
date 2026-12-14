@@ -125,7 +125,7 @@ class Simulator:
         return self.vehicles[number]
 
     def enqueue(self, device, kind, body, due):
-        event = uuid.uuid4().hex
+        event = str(uuid.uuid4())
         self.db.execute("INSERT INTO queue(device,event,kind,body,due) VALUES(?,?,?,?,?)",
                         (device, event, kind, json.dumps(body), due))
 

@@ -1,3 +1,4 @@
+limit_req_zone $binary_remote_addr zone=fleet_login:10m rate=12r/m;
 server {
   listen ${PORT};
   listen [::]:${PORT};
@@ -8,11 +9,18 @@ server {
   add_header Referrer-Policy same-origin always;
   location = /health { return 200 'ok'; }
   location /internal/ { return 404; }
+  location = /api/login {
+    limit_req zone=fleet_login burst=8 nodelay;
+    limit_req_status 429;
+    proxy_pass http://${BACKEND_HOST};
+  }
   location /api/ { proxy_pass http://${BACKEND_HOST}; proxy_set_header Host $host; }
   location = /ws {
     proxy_pass http://${BACKEND_HOST};
     proxy_http_version 1.1;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
   }

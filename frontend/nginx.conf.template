@@ -8,7 +8,8 @@ server {
   root /usr/share/nginx/html;
   add_header Permissions-Policy "geolocation=(self)" always;
   add_header X-Content-Type-Options nosniff always;
-  add_header Referrer-Policy same-origin always;
+  # OpenStreetMap requires the app origin on cross-origin tile requests.
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
   location = /health { return 200 'ok'; }
   location /internal/ { return 404; }
   location = /api/login {

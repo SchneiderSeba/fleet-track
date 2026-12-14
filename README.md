@@ -42,6 +42,8 @@ El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve p
 
 ## Servicios en Railway
 
+En **Overview**, selecciona un dispositivo en el mapa o en la lista para dibujar sus últimas 24 horas con datos. **Route history** abre la vista con filtros de fecha. Los tramos estimados y las conexiones entre lecturas distantes se muestran con líneas discontinuas.
+
 Desplegar dentro de un único proyecto con servicios independientes. Solo el frontend recibe un dominio HTTPS y dirige `/api` y `/ws` a la red privada.
 
 | Servicio | Carpeta | Volumen |

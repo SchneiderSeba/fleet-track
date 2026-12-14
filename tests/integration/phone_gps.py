@@ -59,6 +59,20 @@ def test_phone_gps():
     assert abs(point["latitude"] - sample["latitude"]) < .000001
     assert abs(point["longitude"] - sample["longitude"]) < .000001
 
+    next_sample = {**sample, "eventId": str(uuid.uuid4()), "sequence": 2,
+                   "recordedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+                   "latitude": 53.3503, "longitude": -6.2598}
+    for _ in range(25):
+        if api(path + "/positions", next_sample, token)["committed"]:
+            break
+        time.sleep(2)
+    else:
+        raise AssertionError("Second route point never committed")
+    vehicles = api("/vehicles", token=admin["token"])
+    assert any(v["id"] == device and v["device_id"] == device for v in vehicles)
+    route = api(f"/vehicles/{device}/history", token=admin["token"])["positions"]
+    assert [round(item["latitude"], 4) for item in route] == [53.3498, 53.3503], route
+
 
 if __name__ == "__main__":
     test_phone_gps()

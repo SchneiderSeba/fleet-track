@@ -34,7 +34,7 @@ class Tracking {
     @GetMapping("/vehicles")
     List<Map<String,Object>> vehicles(@AuthenticationPrincipal Jwt jwt) {
         return db.queryForList("""
-            SELECT v.id,v.name,v.fleet_id,f.name AS fleet,
+            SELECT v.id,v.name,d.id AS device_id,v.fleet_id,f.name AS fleet,
               ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.speed_kmh,p.heading,p.recorded_at,
               CASE WHEN h.received_at IS NULL OR h.received_at < now()-interval '30 seconds' THEN 'OFFLINE'
                    WHEN h.received_at < now()-interval '12 seconds' THEN 'DELAYED'
@@ -58,12 +58,17 @@ class Tracking {
         if (devices.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String device = devices.getFirst();
         var end = to == null ? OffsetDateTime.now() : to;
-        var start = from == null ? end.minusHours(1) : from;
+        if (from == null && to == null) {
+            end = db.queryForObject("""
+                SELECT COALESCE(max(recorded_at),now()) FROM gps_positions WHERE device_id=?
+                """, (rs, row) -> rs.getObject(1, OffsetDateTime.class), device);
+        }
+        var start = from == null ? end.minusHours(24) : from;
         if (!start.isBefore(end)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var positions = db.queryForList("""
             SELECT recorded_at,ST_Y(point) AS latitude,ST_X(point) AS longitude,provenance,speed_kmh,heading
             FROM gps_positions WHERE device_id=? AND recorded_at BETWEEN ? AND ?
-            ORDER BY recorded_at,sequence LIMIT 10000
+            ORDER BY recorded_at DESC,sequence DESC,event_id DESC LIMIT 10001
             """, device, start, end);
         var gaps = db.queryForList("""
             SELECT id,start_at,end_at,status,active,result::text AS result
@@ -73,7 +78,8 @@ class Tracking {
             SELECT recorded_at,gps_status FROM signal_events
             WHERE device_id=? AND recorded_at BETWEEN ? AND ? ORDER BY recorded_at
             """, device, start, end);
-        return Map.of("positions", positions, "reconstructions", gaps, "signals", signals);
+        return Map.of("positions", positions.subList(0, Math.min(positions.size(), 10000)).reversed(),
+            "reconstructions", gaps, "signals", signals, "truncated", positions.size() > 10000);
     }
 
     @GetMapping("/analytics")
@@ -103,7 +109,9 @@ class Tracking {
         }
         db.update("""
             INSERT INTO simulation_settings VALUES (?,?::jsonb,now())
-            ON CONFLICT(organization_id) DO UPDATE SET options=excluded.options,updated_at=now()
+            ON CONFLICT(organization_id) DO UPDATE SET
+              options=jsonb_strip_nulls(jsonb_build_object('cleanupToken',simulation_settings.options->'cleanupToken'))
+                || (excluded.options - 'cleanupToken'),updated_at=now()
             """, jwt.getClaimAsString("org"), options.toString());
         audit(jwt, "simulation:" + options.path("state").asText());
     }

@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
@@ -10,10 +10,10 @@ import "leaflet/dist/leaflet.css";
 import "./style.css";
 
 type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string };
-type Vehicle = Point & { id: string; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
+type Vehicle = Point & { id: string; device_id: string | null; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
-type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[] };
+type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
 type Session = {email: string; token: string; role: "ADMIN" | "OPERATOR" | "DRIVER"};
 const queryClient = new QueryClient();
 const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration"];
@@ -56,30 +56,67 @@ function Status({ value }: {value: string}) {
   return <span className={"status " + value.toLowerCase()}><i />{displayStatus(value)}</span>;
 }
 
-function MapFocus({ target }: {target?: Vehicle}) {
+function MapFocus({ target, history, range = "" }: {target?: Vehicle; history?: History; range?: string}) {
   const map = useMap();
-  const latitude = target?.latitude, longitude = target?.longitude, id = target?.id;
+  const fitted = useRef("");
+  const key = target ? target.id + range : "";
   useEffect(() => {
-    if (latitude != null && longitude != null) map.setView([latitude, longitude], Math.max(14, map.getZoom()));
-  }, [map, id]); // Pan when selection changes and leave the map under the operator's control.
+    if (!key) { fitted.current = ""; return; }
+    if (fitted.current === key || !history) return;
+    const points = history.positions.map(position);
+    if (points.length) {
+      map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
+    } else if (target?.latitude != null && target.longitude != null) {
+      map.setView(position(target), 15);
+    }
+    fitted.current = key;
+  }, [map, key, target, history]);
   return null;
 }
 
-function FleetMap({ vehicles = [], selected, history, select }: {
-  vehicles?: Vehicle[]; selected?: Vehicle; history?: History; select?: (id: string) => void;
+function FleetMap({ vehicles = [], selected, history, select, range }: {
+  vehicles?: Vehicle[]; selected?: Vehicle; history?: History; select?: (id: string) => void; range?: string;
 }) {
   const measured = history?.positions ?? [];
   const gaps = history?.reconstructions.filter(gap => gap.active) ?? [];
-  const lines = measured.slice(1).flatMap((point, index) => {
+  const gapTimes = gaps.map(gap => [Date.parse(gap.start_at), Date.parse(gap.end_at)]);
+  const signals = history?.signals ?? [];
+  let signalIndex = 0;
+  let lost = false;
+  const lines: Record<string, [number, number][][]> = {};
+  measured.slice(1).forEach((point, index) => {
     const previous = measured[index];
-    const elapsed = new Date(point.recorded_at).getTime() - new Date(previous.recorded_at).getTime();
-    const missing = gaps.some(gap => gap.start_at < point.recorded_at && gap.end_at > previous.recorded_at);
-    return missing || elapsed > 20000 ? [] : [{ point, previous }];
+    const begin = Date.parse(previous.recorded_at);
+    const end = Date.parse(point.recorded_at);
+    while (signalIndex < signals.length && Date.parse(signals[signalIndex].recorded_at) <= begin) {
+      lost = signals[signalIndex++].gps_status === "LOST";
+    }
+    let missing = lost;
+    while (signalIndex < signals.length && Date.parse(signals[signalIndex].recorded_at) < end) {
+      lost = signals[signalIndex++].gps_status === "LOST";
+      missing ||= lost;
+    }
+    if (missing || end - begin > 600000 || gapTimes.some(([a, b]) => a < end && b > begin)) return;
+    const style = end - begin > 20000 ? "BETWEEN" : point.provenance;
+    const paths = (lines[style] ??= []);
+    const last = paths.at(-1);
+    const startPoint = position(previous);
+    const lastPoint = last?.at(-1);
+    if (last && lastPoint?.[0] === startPoint[0] && lastPoint?.[1] === startPoint[1]) last.push(position(point));
+    else paths.push([startPoint, position(point)]);
   });
   return <MapContainer center={dublin} zoom={14} scrollWheelZoom={false}>
     <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
-    <MapFocus target={selected} />
-    {lines.map(({ point, previous }, index) => <Polyline key={index} positions={[position(previous), position(point)]} pathOptions={{ color: colors[point.provenance], weight: 5 }} />)}
+    <MapFocus target={selected} history={history} range={range} />
+    {Object.entries(lines).map(([style, paths]) => <Polyline key={style} positions={paths}
+      pathOptions={{ color: colors[style] ?? "#526379", dashArray: style === "BETWEEN" ? "3 7" : undefined, weight: 5 }} />)}
+    {measured.length > 0 && <>
+      <CircleMarker center={position(measured[0])} radius={6} pathOptions={{ color: colors.CONFIRMED }}>
+        <Tooltip>First fix · {time(measured[0].recorded_at)}</Tooltip>
+      </CircleMarker>
+      {measured.length > 1 && <CircleMarker center={position(measured[measured.length - 1])} radius={6}
+        pathOptions={{ color: "#17243b" }}><Tooltip>Last fix · {time(measured[measured.length - 1].recorded_at)}</Tooltip></CircleMarker>}
+    </>}
     {gaps.map(attempt => {
       const result = resultOf(attempt);
       return result?.positions.length ? <Polyline key={attempt.id} positions={result.positions.map(position)} pathOptions={{ color: colors.ESTIMATED, dashArray: "7 9", weight: 5 }} /> : null;
@@ -94,8 +131,9 @@ function FleetMap({ vehicles = [], selected, history, select }: {
   </MapContainer>;
 }
 
-function Dashboard({ vehicles, attempts, selected, select }: {
+function Dashboard({ vehicles, attempts, selected, select, token, openHistory }: {
   vehicles: Vehicle[]; attempts: Attempt[]; selected?: Vehicle; select: (id: string) => void;
+  token: string; openHistory: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [fleet, setFleet] = useState("");
@@ -104,6 +142,7 @@ function Dashboard({ vehicles, attempts, selected, select }: {
   const online = vehicles.filter(item => item.connectivity === "ONLINE").length;
   const offline = vehicles.filter(item => item.connectivity === "OFFLINE").length;
   const loss = vehicles.filter(item => item.gps === "LOST").length;
+  const route = useRouteHistory(token, selected);
   return <>
     <section className="metrics" aria-label="Fleet totals">
       {[["Total vehicles", vehicles.length], ["Online", online], ["Offline", offline], ["GPS signal losses", loss]].map(([label, total]) => (
@@ -111,8 +150,10 @@ function Dashboard({ vehicles, attempts, selected, select }: {
       ))}
     </section>
     <div className="dashboard">
-      <section className="panel map-panel"><div className="panel-head"><h2>Live map</h2><span>Dublin, Ireland</span></div>
-        <FleetMap vehicles={filtered} selected={selected} select={select} />
+      <section className="panel map-panel"><div className="panel-head"><h2>{selected ? selected.name : "Live map"}</h2>
+        {selected && <button className="secondary" onClick={openHistory}>Route history</button>}</div>
+        <FleetMap vehicles={filtered} selected={selected} select={select} history={route.data} />
+        {selected && <RouteStatus selected={selected} route={route} />}
       </section>
       <section className="panel roster"><div className="panel-head"><h2>Vehicles</h2><span>{filtered.length} shown</span></div>
         <div className="filters"><input aria-label="Search vehicles" placeholder="Search vehicles" value={search} onChange={e => setSearch(e.target.value)} />
@@ -121,7 +162,8 @@ function Dashboard({ vehicles, attempts, selected, select }: {
           </select></div>
         <div className="vehicle-list">
           {!filtered.length && <p className="empty">No vehicles match these filters.</p>}
-          {filtered.map(item => <button key={item.id} className={"vehicle " + (selected?.id === item.id ? "selected" : "")} onClick={() => select(item.id)}>
+          {filtered.map(item => <button key={item.id} className={"vehicle " + (selected?.id === item.id ? "selected" : "")}
+            aria-pressed={selected?.id === item.id} onClick={() => select(item.id)}>
             <span className="vehicle-icon" aria-hidden="true">⌖</span>
             <span className="vehicle-name"><strong>{item.name}</strong><small>{item.recorded_at ? `Last fix ${time(item.recorded_at)}` : "Awaiting GPS fix"}</small></span>
             <span className="vehicle-state"><Status value={item.connectivity} /><small>{item.gps} · {item.speed_kmh == null ? "—" : Math.round(item.speed_kmh) + " km/h"}</small></span>
@@ -146,28 +188,43 @@ function AttemptList({attempts}: {attempts: Attempt[]}) {
   })}</div>;
 }
 
+function useRouteHistory(token: string, selected?: Vehicle, from = "", to = "") {
+  return useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected?.device_id),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (from) params.set("from", new Date(from).toISOString());
+      if (to) params.set("to", new Date(to).toISOString());
+      return api<History>(`/vehicles/${encodeURIComponent(selected!.id)}/history?${params}`, token);
+    }, refetchInterval: to ? false : 10000 });
+}
+
+function RouteStatus({ selected, route }: {selected?: Vehicle; route: ReturnType<typeof useRouteHistory>}) {
+  if (!selected) return <p className="empty">Select a GPS device to view its route.</p>;
+  if (!selected.device_id) return <p className="empty">No GPS device is assigned to this vehicle.</p>;
+  if (route.isError) return <p className="error empty" role="alert">{route.error.message}</p>;
+  if (route.isPending) return <p className="empty" role="status">Loading route…</p>;
+  const count = route.data?.positions.length ?? 0;
+  return <p className="empty" role="status">{count === 0 ? "No recorded positions in this period." :
+    count === 1 ? "One recorded position. A route needs at least two fixes." :
+    `${count.toLocaleString()} recorded positions${route.data?.truncated ? " shown. Narrow the date range to view earlier fixes." : "."}`}</p>;
+}
+
 function TripHistory({ token, vehicles, selected, select }: {
   token: string; vehicles: Vehicle[]; selected?: Vehicle; select: (id: string) => void;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const query = useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected),
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (from) params.set("from", new Date(from).toISOString());
-      if (to) params.set("to", new Date(to).toISOString());
-      return api<History>(`/vehicles/${selected?.id}/history?${params}`, token);
-    }, refetchInterval: 10000 });
+  const query = useRouteHistory(token, selected, from, to);
   return <section className="panel">
     <div className="panel-head wrap"><h2>Route history</h2>
-      <label>Vehicle<select value={selected?.id ?? ""} onChange={event => select(event.target.value)}><option value="">Choose vehicle</option>
-        {vehicles.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+      <label>GPS device<select value={selected?.device_id ? selected.id : ""} onChange={event => select(event.target.value)}><option value="">Choose device</option>
+        {vehicles.filter(item => item.device_id).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
       <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>To<input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>
     </div>
-    {query.isError && <p className="error empty">{query.error.message}</p>}
-    <div className="history-map"><FleetMap selected={selected} history={query.data} /></div>
-    <div className="legend">{["CONFIRMED","RECOVERED","ESTIMATED","UNKNOWN"].map(item => <Status key={item} value={item} />)}</div>
+    <div className="history-map"><FleetMap selected={selected} history={query.data} range={`|${from}|${to}`} /></div>
+    <RouteStatus selected={selected} route={query} />
+    <div className="legend">{["CONFIRMED","RECOVERED","ESTIMATED","UNKNOWN"].map(item => <Status key={item} value={item} />)}<span className="status">⋯ Between sparse fixes</span></div>
     <AttemptList attempts={query.data?.reconstructions ?? []} />
   </section>;
 }
@@ -268,7 +325,8 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
       <header className="workspace-head"><div><h1>{page === "Overview" ? "Fleet overview" : page}</h1>
         <p>{page === "Overview" ? "Live tracking and fleet status" : "Dublin Operations"}</p></div></header>
       {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
-      {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId} />}
+      {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
+        token={session.token} openHistory={() => setPage("Trip history")} />}
       {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
       {page === "Reconstruction" && <section className="panel">
         <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>

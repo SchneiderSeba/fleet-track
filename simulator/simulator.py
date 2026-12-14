@@ -100,6 +100,7 @@ class Simulator:
                 kind TEXT NOT NULL, body TEXT NOT NULL, due REAL NOT NULL, retries INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS queue_due ON queue(device,due);
+            CREATE TABLE IF NOT EXISTS applied_cleanups (token TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS ground_truth (
                 run TEXT NOT NULL, device TEXT NOT NULL, recorded_at TEXT NOT NULL,
                 latitude REAL NOT NULL, longitude REAL NOT NULL, gps TEXT NOT NULL, online INTEGER NOT NULL,
@@ -109,6 +110,23 @@ class Simulator:
         self.vehicles = {}
         self.session = None
         self.run_id = uuid.uuid4().hex
+
+    def cleanup(self, token):
+        if not token or self.db.execute("SELECT 1 FROM applied_cleanups WHERE token=?", (token,)).fetchone():
+            return
+        devices = request(TRACCAR + "/api/devices", headers=self.session) or []
+        for device in devices:
+            unique_id = device.get("uniqueId", "")
+            if (len(unique_id) == 7 and unique_id.startswith("sim-") and unique_id[4:].isdigit()
+                    and device.get("name", "").startswith("Dublin shuttle ")):
+                request(TRACCAR + f"/api/devices/{device['id']}", headers=self.session, method="DELETE")
+        with self.db:
+            self.db.execute("DELETE FROM queue")
+            self.db.execute("DELETE FROM ground_truth")
+            self.db.execute("INSERT INTO applied_cleanups VALUES (?)", (token,))
+        self.vehicles.clear()
+        self.run_id = uuid.uuid4().hex
+        print("Retired simulator devices and cleared simulator-only records.")
 
     def vehicle(self, number):
         if number not in self.vehicles:
@@ -200,6 +218,9 @@ class Simulator:
         while True:
             try:
                 options = internal("simulation") or {}
+                if self.session is None:
+                    self.session = traccar_session()
+                self.cleanup(options.get("cleanupToken"))
                 state = options.get("state", "running")
                 if state == "reset" and previous != state:
                     self.vehicles.clear()
@@ -224,6 +245,8 @@ class Simulator:
                             self.session = None
             except (OSError, ValueError) as error:
                 print(f"Simulator control unavailable: {error}")
+                if isinstance(error, urllib.error.HTTPError) and error.code == 401:
+                    self.session = None
             time.sleep(2)
 
 

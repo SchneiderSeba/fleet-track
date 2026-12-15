@@ -18,6 +18,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.*;
@@ -35,16 +37,19 @@ class SecurityConfiguration {
     @Bean JwtEncoder encoder(SecretKeySpec key) { return new NimbusJwtEncoder(new ImmutableSecret<>(key)); }
     @Bean BCryptPasswordEncoder passwords() { return new BCryptPasswordEncoder(); }
 
-    @Bean SecurityFilterChain filter(HttpSecurity http) throws Exception {
+    @Bean SecurityFilterChain filter(HttpSecurity http, AccountAccess accounts) throws Exception {
         return http.csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(rules -> rules
                 .requestMatchers("/actuator/health", "/api/login", "/internal/**", "/ws").permitAll()
                 .requestMatchers("/api/phone/**").hasRole("DRIVER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                .anyRequest().hasAnyRole("ADMIN", "OPERATOR"))
-            .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(token ->
-                new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + token.getClaimAsString("role"))))))).build();
+                .anyRequest().hasRole("ADMIN"))
+            .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
+                if (!accounts.current(token)) throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
+                return new JwtAuthenticationToken(token,
+                    List.of(new SimpleGrantedAuthority("ROLE_" + token.getClaimAsString("role"))));
+            }))).build();
     }
 }
 
@@ -72,10 +77,11 @@ class Auth {
         var users = db.queryForList("SELECT * FROM users WHERE lower(email) = lower(?)", body.email());
         var user = users.isEmpty() ? Map.<String, Object>of() : users.getFirst();
         boolean valid = passwords.matches(body.password(), (String) user.getOrDefault("password_hash", fakeHash));
-        if (!valid || users.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (!valid || !Boolean.TRUE.equals(user.get("enabled"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var claims = JwtClaimsSet.builder().subject((String) user.get("email"))
             .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
-            .claim("org", user.get("organization_id")).claim("role", user.get("role")).build();
+            .claim("org", user.get("organization_id")).claim("role", user.get("role"))
+            .claim("uid", user.get("id")).build();
         return Map.of("token", encoder.encode(JwtEncoderParameters.from(
             JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue(), "role", (String) user.get("role"));
     }

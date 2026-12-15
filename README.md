@@ -55,12 +55,16 @@ El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve p
 
 ## Planificar y seguir un viaje
 
+En **Administration → Users**, crea cuentas de tipo **Admin** o **Driver**. La cuenta **Driver** se usa también al asignar un conductor a un vehículo o viaje. Los nombres de fichas antiguas sin cuenta aparecen como referencia en la edición de vehículos.
+
 1. Como administrador, abre **Trips**, elige un vehículo y una cuenta de conductor, y registra origen, destino, paradas, instrucciones y horas previstas.
 2. Como conductor, abre **Driver GPS → My trips**, selecciona tu asignación y pulsa **Start trip** desde el teléfono que emitirá la ubicación. Activa **Start sharing GPS** para enviar posiciones durante el viaje.
 3. Como administrador, selecciona el viaje en **Trip tracking** para ver la última posición registrada dentro del viaje, la hora del punto y las horas previstas y reales.
 4. Como conductor, pulsa **Mark arrival** cuando llegues. FleetTrack registra la hora en el servidor. Usa **Stop sharing** para detener la captura.
 
 La estimación se basa en el horario previsto y se ajusta si la salida se retrasa. Consulta las [prioridades](TODO.md) para los siguientes módulos.
+
+El historial del viaje aparece en **Trips** y en **Driver GPS → My trips**. Al planificar, elige el perfil vial del vehículo. Si añades una línea planificada con pares de latitud y longitud, el historial puede señalar lecturas alejadas de esa línea. Los tramos estimados se muestran separados de los puntos observados. Los huecos sin evidencia se muestran como **Unknown**.
 
 ## Servicios en Railway
 
@@ -83,3 +87,7 @@ Usa las variables de referencia de Compose y direcciones privadas `<servicio>.ra
 ## Prueba de integración GPS
 
 Ejecuta `python tests/integration/phone_gps.py` con los contenedores activos. Para otro entorno, configura `FLEET_TEST_URL`, `FLEET_TEST_EMAIL`, `FLEET_TEST_PASSWORD`, `FLEET_TEST_DRIVER_EMAIL` y `FLEET_TEST_DRIVER_PASSWORD`. La prueba verifica los permisos de ambos usuarios, confirma una lectura enviada por el conductor y comprueba que el administrador la ve una sola vez en el historial.
+
+### Horas de trabajo
+
+El conductor usa Start sharing GPS y Stop sharing para registrar su jornada. ADMIN consulta Work hours y corrige horarios con motivo obligatorio. Cerrar la web no cierra la jornada; reabrirla permite retomarla y sincronizar cierres pendientes. El inicio requiere Internet. Los cortes de señal no descuentan horas.

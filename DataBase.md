@@ -7,10 +7,9 @@ FleetTrack usa **PostgreSQL 16 con PostGIS** para guardar la flota, las posicion
 | Tabla | Qué guarda | Clave o relación principal |
 | --- | --- | --- |
 | `organizations` | Organizaciones que administran sus flotas | `id` |
-| `users` | Cuentas, correo único, hash de contraseña y rol `ADMIN`, `OPERATOR` o `DRIVER` | Cada usuario pertenece a una organización |
+| `users` | Cuenta de administrador (`ADMIN`) o conductor (`DRIVER)), nombre opcional, correo único, hash de contraseña y estado de acceso | Cada usuario pertenece a una organización |
 | `fleets` | Agrupaciones de vehículos | `(organization_id, id)` |
-| `drivers` | Fichas de conductores para asignación a vehículos | `(organization_id, id)`. La ficha de conductor y la cuenta con rol `DRIVER` son entidades independientes |
-| `vehicles` | Vehículos y equipos que aparecen en el panel | `(organization_id, id)`. La flota y el conductor son opcionales y deben pertenecer a la misma organización |
+| `vehicles` | Vehículos y equipos que aparecen en el panel | `(organization_id, id)`. La flota y la cuenta de conductor son opcionales y deben pertenecer a la misma organización |
 | `devices` | Identificadores de dispositivos GPS y su asignación | `id` global. Cada dispositivo pertenece a un vehículo y cada vehículo admite hasta un dispositivo |
 | `telemetry_inbox` | Mensajes recibidos de Traccar en JSONB, hora de entrada y marca de procesamiento | `(device_id, event_id)` |
 | `gps_positions` | Mediciones GPS reales con secuencia, horas, coordenadas, velocidad, rumbo, precisión, altitud y procedencia | `(device_id, event_id)`. La procedencia indica si la lectura fue confirmada o recuperada |
@@ -25,13 +24,12 @@ FleetTrack usa **PostgreSQL 16 con PostGIS** para guardar la flota, las posicion
 erDiagram
     ORGANIZATIONS ||--o{ USERS : agrupa
     ORGANIZATIONS ||--o{ FLEETS : administra
-    ORGANIZATIONS ||--o{ DRIVERS : registra
     ORGANIZATIONS ||--o{ VEHICLES : posee
     ORGANIZATIONS ||--o{ DEVICES : posee
     ORGANIZATIONS ||--o| SIMULATION_SETTINGS : configura
     ORGANIZATIONS ||--o{ AUDIT_LOGS : registra
     FLEETS o|--o{ VEHICLES : agrupa
-    DRIVERS o|--o{ VEHICLES : se_asigna
+    USERS o|--o{ VEHICLES : conduce
     VEHICLES ||--o| DEVICES : tiene
     VEHICLES ||--o{ TRIPS : realiza
     USERS ||--o{ TRIPS : conduce
@@ -43,7 +41,7 @@ erDiagram
     DEVICES ||--o{ RECONSTRUCTION_ATTEMPTS : acumula
 ```
 
-Las claves compuestas y las referencias de vehículos, flotas, conductores y dispositivos mantienen las asignaciones dentro de su organización. El backend usa la organización de la sesión para filtrar el acceso al panel y al historial.
+Las claves compuestas mantienen las asignaciones dentro de su organización. Tanto el conductor asociado a un vehículo como el asignado a un viaje se identifican con `users.id`. El backend verifica los permisos y el estado de la cuenta en cada solicitud autenticada. Las fichas anteriores sin cuenta se conservan en `legacy_driver_directory`; el administrador puede ver su nombre anterior al editar un vehículo y vincular la cuenta correcta.
 
 ## Flujo de una posición GPS
 
@@ -101,5 +99,11 @@ LIMIT 100;
 - [V2](backend/src/main/resources/db/migration/V2__driver_role.sql) incorpora el rol `DRIVER` y migra la cuenta de administración inicial.
 - [V3](backend/src/main/resources/db/migration/V3__retire_simulator_demo_data.sql) detiene la simulación existente y retira sus vehículos y registros identificados. Los dispositivos de teléfono conservan sus datos.
 - [V4](backend/src/main/resources/db/migration/V4__trip_assignments.sql) incorpora la planificación de viajes y limita a uno los viajes activos por conductor y por vehículo.
+- [V5](backend/src/main/resources/db/migration/V5__trip_road_history.sql) añade la línea planificada opcional y el perfil vial al viaje, y marca el perfil aplicado a cada reconstrucción vehicular.
+- [V6](backend/src/main/resources/db/migration/V6__two_user_types.sql) limita los tipos de cuenta a `ADMIN` y `DRIVER`. Conserva las antiguas cuentas `OPERATOR` deshabilitadas y las fichas separadas como archivo histórico.
 
 Ver también [ARCHITECTURE.md](ARCHITECTURE.md) para los contratos entre servicios y [README.md](README.md) para la ejecución local.
+
+## Jornadas de trabajo (V7)
+
+Cada usuario tiene muchas work_shifts y una sola abierta. work_pulses registra señales recibidas por jornada; work_corrections conserva actor, motivo, fecha y horarios anteriores/nuevos. Las relaciones y el flujo se describen en [ADR 0006](docs/adr/0006-work-hours.md).

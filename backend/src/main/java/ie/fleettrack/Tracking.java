@@ -148,8 +148,26 @@ class Tracking {
                 AND earlier.gps_status='LOST' AND earlier.recorded_at>before.recorded_at AND earlier.recorded_at<loss.recorded_at)
             ON CONFLICT DO NOTHING
             """);
+        db.update("""
+            INSERT INTO reconstruction_attempts(device_id,start_at,end_at,status,road_profile)
+            SELECT device_id,preceding,recorded_at,'PENDING',vehicle_profile
+            FROM (
+                SELECT t.gps_device_id AS device_id,t.vehicle_profile,p.recorded_at,
+                    lag(p.recorded_at) OVER (PARTITION BY t.id ORDER BY p.recorded_at,p.sequence,p.event_id) AS preceding
+                FROM trips t JOIN gps_positions p ON p.device_id=t.gps_device_id
+                WHERE t.vehicle_profile IS NOT NULL AND p.recorded_at>=t.started_at
+                  AND (t.arrived_at IS NULL OR p.recorded_at<=t.arrived_at)
+            ) fixes
+            WHERE recorded_at>preceding AND recorded_at-preceding<=interval '15 minutes'
+              AND (recorded_at-preceding>make_interval(secs => ?) OR EXISTS (
+                  SELECT 1 FROM signal_events s WHERE s.device_id=fixes.device_id AND s.gps_status='LOST'
+                      AND s.recorded_at>fixes.preceding AND s.recorded_at<fixes.recorded_at))
+            ON CONFLICT (device_id,start_at,end_at) WHERE active DO UPDATE
+                SET road_profile=excluded.road_profile,status='PENDING',result=NULL,created_at=now()
+                WHERE reconstruction_attempts.road_profile IS NULL
+            """, TripHistory.GPS_GAP_SECONDS);
         for (var row : db.queryForList("""
-            SELECT a.id,a.device_id,a.start_at,a.end_at,ST_Y(s.point) AS start_lat,ST_X(s.point) AS start_lon,
+            SELECT a.id,a.device_id,a.road_profile,a.start_at,a.end_at,ST_Y(s.point) AS start_lat,ST_X(s.point) AS start_lon,
               ST_Y(e.point) AS end_lat,ST_X(e.point) AS end_lon,s.speed_kmh AS start_speed,e.speed_kmh AS end_speed,
               extract(epoch FROM a.end_at-a.start_at)::float8 AS duration
             FROM reconstruction_attempts a
@@ -160,12 +178,14 @@ class Tracking {
             WHERE a.active AND a.status='PENDING' ORDER BY a.id LIMIT 4
             """)) {
             try {
-                var result = reconstructor.post().uri("/api/v1/reconstruct").body(Map.of(
+                var request = new java.util.HashMap<>(Map.of(
                     "gapId", row.get("id").toString(), "vehicleId", row.get("device_id").toString(),
                     "durationSeconds", row.get("duration"),
                     "startPosition", Map.of("latitude",row.get("start_lat"),"longitude",row.get("start_lon"),"speedKmh",row.get("start_speed")),
                     "endPosition", Map.of("latitude",row.get("end_lat"),"longitude",row.get("end_lon"),"speedKmh",row.get("end_speed"))
-                )).retrieve().body(JsonNode.class);
+                ));
+                if (row.get("road_profile") != null) request.put("vehicleProfile",row.get("road_profile"));
+                var result = reconstructor.post().uri("/api/v1/reconstruct").body(request).retrieve().body(JsonNode.class);
                 if (result != null) db.update("""
                     UPDATE reconstruction_attempts SET status=?,result=?::jsonb WHERE id=? AND active
                     """, result.path("status").asText(), result.toString(), row.get("id"));

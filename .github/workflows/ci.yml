@@ -7,8 +7,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d --wait --wait-timeout 240
+      - run: docker compose exec -T reconstruction python - < reconstruction-service/test_road_profiles.py
       - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql
       - run: python3 tests/integration/phone_gps.py
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
+      - run: python3 tests/integration/work_hours.py
         env:
           FLEET_TEST_CROSS_ORG: '1'
       - if: failure()

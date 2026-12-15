@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tan
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { api } from "./api";
+import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
@@ -16,10 +17,10 @@ type Vehicle = Point & { id: string; device_id: string | null; name: string; fle
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
-type Session = {email: string; token: string; role: "ADMIN" | "OPERATOR" | "DRIVER"};
+type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
 const queryClient = new QueryClient();
-const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips"];
-const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation"];
+const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours"];
+const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock"];
 const metricLabels = ["Total vehicles", "Online", "Offline", "GPS signal losses"];
 const metricIcons: IconName[] = ["truck", "wifi", "offline", "signal"];
 const metricColors = ["teal", "green", "red", "amber"];
@@ -298,18 +299,19 @@ function Simulation({ token }: { token: string }) {
 
 function App() {
   const mobile = window.location.pathname === "/driver" || window.location.pathname === "/driver/";
+  const sessionKey = "fleettrack-session-v2";
   const [session, setSession] = useState<Session | null>(() => {
-    const stored = JSON.parse(sessionStorage.getItem("fleettrack-session") || "null") as Session | null;
-    return stored?.role ? stored : null;
+    const stored = JSON.parse(sessionStorage.getItem(sessionKey) || "null") as Session | null;
+    return stored?.role === "ADMIN" || stored?.role === "DRIVER" ? stored : null;
   });
   useEffect(() => {
     if (!session) return;
     if (session.role === "DRIVER" && !mobile) window.location.replace("/driver");
     if (session.role !== "DRIVER" && mobile) window.location.replace("/");
   }, [session, mobile]);
-  function signOut() { sessionStorage.removeItem("fleettrack-session"); queryClient.clear(); setSession(null); }
+  function signOut() { sessionStorage.removeItem(sessionKey); queryClient.clear(); setSession(null); }
   if (!session) return <Login phone={mobile} onLogin={value => {
-    sessionStorage.setItem("fleettrack-session", JSON.stringify(value)); setSession(value);
+    sessionStorage.setItem(sessionKey, JSON.stringify(value)); setSession(value);
   }} />;
   if ((session.role === "DRIVER") !== mobile) return null;
   if (mobile) return <Phone token={session.token} account={session.email} signOut={signOut} />;
@@ -376,6 +378,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
       </section>}
       {page === "Simulation" && <Simulation token={session.token} />}
       {page === "Administration" && <Administration token={session.token} />}
+      {page === "Work hours" && <WorkHours token={session.token} admin />}
       {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} />}
     </main>
   </div>;

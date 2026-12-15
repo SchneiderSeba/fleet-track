@@ -7,6 +7,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from leuvenmapmatching.map.inmem import InMemMap
@@ -27,18 +28,49 @@ def distance(a, b):
     return math.hypot(dx, dy)
 
 
-def parse_map(data):
+def parse_map(data, profile="CAR"):
     root = ET.fromstring(data)
     points = {int(n.attrib["id"]): (float(n.attrib["lat"]), float(n.attrib["lon"]))
               for n in root.findall("node")}
     graph = {}
+    vehicle_tag = "hgv" if profile == "TRUCK" else "motorcar"
+    restricted = set()
+    for relation in root.findall("relation"):
+        tags = {t.attrib["k"]: t.attrib["v"] for t in relation.findall("tag")}
+        if tags.get("type") != "restriction":
+            continue
+        applicable = any(key in tags for key in ("restriction", "restriction:motor_vehicle",
+                         "restriction:" + vehicle_tag, "restriction:conditional",
+                         "restriction:" + vehicle_tag + ":conditional"))
+        exceptions = tags.get("except", "").replace(" ", "").split(";")
+        if applicable and not {vehicle_tag, "motor_vehicle", "vehicle"}.intersection(exceptions):
+            # The matcher graph has no incoming-edge state. Exclude the approach conservatively.
+            restricted.update(member.attrib["ref"] for member in relation.findall("member")
+                              if member.get("type") == "way" and member.get("role") == "from")
     for way in root.findall("way"):
+        if way.get("id") in restricted:
+            continue
         tags = {t.attrib["k"]: t.attrib["v"] for t in way.findall("tag")}
         road = tags.get("highway", "")
-        access = tags.get("motor_vehicle", tags.get("vehicle", tags.get("access")))
-        if road.removesuffix("_link") not in DRIVABLE or access in {"no", "private"}:
+        access_keys = (vehicle_tag, "motor_vehicle", "vehicle", "access")
+        access = next((tags[key] for key in access_keys if key in tags), "yes")
+        if road.removesuffix("_link") not in DRIVABLE or access not in {"yes", "designated", "permissive"}:
             continue
-        one_way = tags.get("oneway", "yes" if tags.get("junction") == "roundabout" else "")
+        if any(key + ":conditional" in tags for key in access_keys):
+            continue
+        if any(key.startswith(("maxheight", "maxwidth", "maxlength", "maxweight", "maxaxleload")) for key in tags):
+            continue
+        if profile == "TRUCK" and (road == "living_street" or tags.get("service") == "driveway"):
+            continue
+        directional = ("oneway:" + vehicle_tag, "oneway:motor_vehicle", "oneway")
+        if any(key + ":conditional" in tags for key in directional) or any(
+            direction in tags for key in access_keys for direction in (key + ":forward", key + ":backward")
+        ):
+            continue
+        implicit = "yes" if tags.get("junction") == "roundabout" or road == "motorway" else ""
+        one_way = next((tags[key] for key in directional if key in tags), implicit)
+        if one_way not in {"", "yes", "1", "true", "-1", "no", "0", "false"}:
+            continue
         nodes = [int(n.attrib["ref"]) for n in way.findall("nd")]
         for a, b in zip(nodes, nodes[1:]):
             if a not in points or b not in points or a == b:
@@ -54,14 +86,14 @@ def parse_map(data):
     return {node: (point, sorted(edges)) for node, (point, edges) in graph.items()}
 
 
-@lru_cache(maxsize=1)
-def road_graph():
+@lru_cache(maxsize=3)
+def road_graph(profile="CAR"):
     path = Path(os.getenv("MAP_CACHE", "dublin.osm"))
     if path.exists():
-        return parse_map(path.read_bytes())
+        return parse_map(path.read_bytes(), profile)
     snapshot = Path(__file__).with_name("dublin.osm.gz")
     if snapshot.exists() and not os.getenv("OSM_EXTRACT_URL"):
-        return parse_map(gzip.decompress(snapshot.read_bytes()))
+        return parse_map(gzip.decompress(snapshot.read_bytes()), profile)
     url = os.getenv("OSM_EXTRACT_URL", "https://api.openstreetmap.org/api/0.6/map?bbox=" +
                     ",".join(map(str, BOUNDS)))
     request = urllib.request.Request(url, headers={"User-Agent": "FleetTrack-Dublin-MVP/0.1"})
@@ -69,7 +101,7 @@ def road_graph():
         data = response.read(25_000_001)
     if len(data) > 25_000_000:
         raise ValueError("OSM extract exceeds configured limit")
-    graph = parse_map(data)
+    graph = parse_map(data, profile)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_bytes(data)
@@ -96,6 +128,7 @@ class Gap(BaseModel):
     before: list[Observation] = Field(default_factory=list, max_length=4)
     after: list[Observation] = Field(default_factory=list, max_length=4)
     odometerMeters: float | None = Field(default=None, ge=0)
+    vehicleProfile: Literal["CAR", "VAN", "TRUCK"] | None = None
 
 
 def match(gap, graph):
@@ -119,7 +152,10 @@ def match(gap, graph):
     states, last = matcher.match(observations)
     if not states or last < len(observations) - 1:
         return None, "No complete map match"
-    path = [graph[node][0] for node in matcher.path_pred_onlynodes]
+    nodes = matcher.path_pred_onlynodes
+    if any(right not in graph[left][1] for left, right in zip(nodes, nodes[1:]) if left != right):
+        return None, "Road path violates the vehicle graph"
+    path = [graph[node][0] for node in nodes]
     if len(path) < 2:
         return None, "No continuous road geometry"
     # Trim contextual observations to the matched vertices nearest the gap anchors.
@@ -147,7 +183,7 @@ def health():
 def reconstruct(gap: Gap):
     started = time.monotonic()
     try:
-        result, reason = match(gap, road_graph())
+        result, reason = match(gap, road_graph(gap.vehicleProfile or "CAR"))
     except (OSError, ValueError, ET.ParseError) as error:
         raise HTTPException(503, "Dublin road graph unavailable") from error
     elapsed = round((time.monotonic() - started) * 1000)
@@ -155,7 +191,7 @@ def reconstruct(gap: Gap):
     return {"gapId": gap.gapId, "status": "RECONSTRUCTED" if result else "UNKNOWN",
             "algorithm": "HMM", "qualityScore": score, "estimatedDistanceMeters": length,
             "processingTimeMs": elapsed, "positions": [{"latitude": p[0], "longitude": p[1]} for p in path],
-            "alternativeRoutes": [], "warnings": [reason] if reason else []}
+            "vehicleProfile": gap.vehicleProfile, "alternativeRoutes": [], "warnings": [reason] if reason else []}
 
 
 @app.get("/demo/route")

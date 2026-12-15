@@ -2,9 +2,10 @@ import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 
-type Asset = { id: string | number; name?: string; fleet_id?: string; driver_id?: string; email?: string; role?: string; vehicle_id?: string };
-const tabs = ["fleets", "vehicles", "drivers", "devices", "users"] as const;
-const labels = {fleets: "Fleets", vehicles: "Vehicles", drivers: "Drivers", devices: "Devices", users: "Users"};
+type Asset = { id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
+  legacy_driver_name?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; enabled?: boolean };
+const tabs = ["fleets", "vehicles", "devices", "users"] as const;
+const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
 
 export function Administration({token}: {token: string}) {
@@ -23,13 +24,19 @@ export function Administration({token}: {token: string}) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = Object.fromEntries(new FormData(event.currentTarget).entries());
-    const id = editing?.id ?? (tab === "users" ? "new" : body.id);
+    const fields = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const body = {
+      ...fields,
+      ...(tab === "vehicles" && { driverUserId: fields.driverUserId ? Number(fields.driverUserId) : null }),
+      ...(tab === "users" && { enabled: fields.enabled === "true" }),
+    };
+    const id = editing?.id ?? (tab === "users" ? "new" : fields.id);
     setBusy(true);
     try {
       await api(`/admin/${tab}/${encodeURIComponent(String(id))}`, token, {method: "PUT", body: JSON.stringify(body)});
       await client.invalidateQueries({queryKey: ["admin"]});
       await client.invalidateQueries({queryKey: ["vehicles"]});
+      await client.invalidateQueries({queryKey: ["trip-drivers"]});
       setFormOpen(false);
       setMessage("Saved.");
     } catch (error) { setMessage((error as Error).message); }
@@ -42,6 +49,7 @@ export function Administration({token}: {token: string}) {
       await api(`/admin/${tab}/${encodeURIComponent(String(item.id))}`, token, {method: "DELETE"});
       await client.invalidateQueries({queryKey: ["admin"]});
       await client.invalidateQueries({queryKey: ["vehicles"]});
+      await client.invalidateQueries({queryKey: ["trip-drivers"]});
       setMessage("Deleted.");
     } catch (error) { setMessage((error as Error).message); }
   }
@@ -58,14 +66,21 @@ export function Administration({token}: {token: string}) {
       {tab === "vehicles" && <>
         <label>Fleet<select name="fleetId" defaultValue={editing?.fleet_id ?? ""}><option value="">Unassigned</option>
           {fleets.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Driver<select name="driverId" defaultValue={editing?.driver_id ?? ""}><option value="">Unassigned</option>
-          {drivers.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Driver account<select name="driverUserId" defaultValue={editing?.driver_user_id ?? ""}><option value="">Unassigned</option>
+          {editing?.driver_user_id && !drivers.data?.some(item => item.id === editing.driver_user_id) &&
+            <option value={editing.driver_user_id}>Currently assigned driver</option>}
+          {drivers.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.email}</option>)}</select>
+          {editing?.legacy_driver_name && !editing.driver_user_id && <small>Previous driver record · {editing.legacy_driver_name}</small>}
+        </label>
       </>}
       {tab === "devices" && <label>Vehicle<select name="vehicleId" required defaultValue={editing?.vehicle_id ?? ""}><option value="">Choose vehicle</option>
         {vehicles.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       {tab === "users" && <>
+        <label>Name<input name="name" maxLength={100} defaultValue={editing?.name} /></label>
         <label>Email<input name="email" type="email" required defaultValue={editing?.email} /></label>
-        <label>Role<select name="role" defaultValue={editing?.role ?? "OPERATOR"}><option>DRIVER</option><option>OPERATOR</option><option>ADMIN</option></select></label>
+        <label>User type<select name="role" defaultValue={editing?.role ?? "DRIVER"}><option value="DRIVER">Driver</option><option value="ADMIN">Admin</option></select></label>
+        <label>Account status<select name="enabled" defaultValue={editing?.enabled === false ? "false" : "true"}>
+          <option value="true">Active</option><option value="false">Disabled</option></select></label>
         <label>Password<input name="password" type="password" autoComplete="new-password" required={!editing} minLength={10} /></label>
       </>}
       <div className="form-buttons"><button className="primary" disabled={busy}>Save</button>
@@ -76,6 +91,8 @@ export function Administration({token}: {token: string}) {
     {!list.data?.length && !list.isError && <p className="empty">{list.isPending ? "Loading…" : "No records yet."}</p>}
     {list.data?.map(item => <div key={item.id} className="attempt">
       <strong>{item.name || item.email || item.id}</strong><span>{item.role || item.vehicle_id || item.fleet_id || ""}</span>
+      {tab === "users" && item.name && <span>{item.email}</span>}
+      {item.enabled === false && <span className="status offline">Disabled</span>}
       <button className="secondary" onClick={() => show(item)}>Edit</button><button className="secondary" onClick={() => void remove(item)}>Delete</button>
     </div>)}
   </section>;

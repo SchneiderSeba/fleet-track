@@ -26,7 +26,7 @@ class Administration {
     }
 
     private enum Resource {
-        FLEETS, DRIVERS, VEHICLES, USERS, DEVICES;
+        FLEETS, VEHICLES, USERS, DEVICES;
 
         static Resource parse(String path) {
             try { return valueOf(path.toUpperCase(java.util.Locale.ROOT)); }
@@ -36,18 +36,30 @@ class Administration {
         String table() { return name().toLowerCase(java.util.Locale.ROOT); }
     }
 
-    record Asset(String id, String name, String fleetId, String driverId, String email,
-                 String password, String role, String vehicleId) {}
+    record Asset(String id, String name, String fleetId, Long driverUserId, String email,
+                 String password, String role, String vehicleId, Boolean enabled) {}
+
+    @GetMapping({"/drivers", "/trip-drivers"})
+    List<Map<String,Object>> drivers(@AuthenticationPrincipal Jwt jwt) {
+        return db.queryForList("""
+            SELECT id,name,email FROM users WHERE organization_id=? AND role='DRIVER' AND enabled
+            ORDER BY coalesce(name,email),id
+            """, jwt.getClaimAsString("org"));
+    }
 
     @GetMapping("/{type}")
     List<Map<String,Object>> list(@AuthenticationPrincipal Jwt jwt, @PathVariable String type) {
         Tracking.requireAdmin(jwt);
         Resource resource = Resource.parse(type);
         String columns = switch (resource) {
-            case VEHICLES -> "id,name,fleet_id,driver_id";
-            case USERS -> "id,email,role";
+            case VEHICLES -> """
+                id,name,fleet_id,driver_user_id,
+                (SELECT name FROM legacy_driver_directory d
+                 WHERE d.organization_id=vehicles.organization_id AND d.id=vehicles.legacy_driver_id) AS legacy_driver_name
+                """;
+            case USERS -> "id,name,email,role,enabled";
             case DEVICES -> "id,vehicle_id";
-            case FLEETS, DRIVERS -> "id,name";
+            case FLEETS -> "id,name";
         };
         return db.queryForList("SELECT " + columns + " FROM " + resource.table() +
             " WHERE organization_id=? ORDER BY id", jwt.getClaimAsString("org"));
@@ -63,13 +75,21 @@ class Administration {
         String org = jwt.getClaimAsString("org");
         try {
             switch (resource) {
-                case FLEETS, DRIVERS -> db.update("INSERT INTO " + resource.table() +
+                case FLEETS -> db.update("INSERT INTO " + resource.table() +
                     " (organization_id,id,name) VALUES (?,?,?) ON CONFLICT(organization_id,id) DO UPDATE SET name=excluded.name",
                     org, id, label(asset.name()));
-                case VEHICLES -> db.update("""
-                    INSERT INTO vehicles VALUES (?,?,?,?,?) ON CONFLICT(organization_id,id) DO UPDATE
-                    SET name=excluded.name,fleet_id=excluded.fleet_id,driver_id=excluded.driver_id
-                    """, org,id,label(asset.name()), optional(asset.fleetId()),optional(asset.driverId()));
+                case VEHICLES -> {
+                    if (asset.driverUserId() != null && db.queryForList("""
+                        SELECT id FROM users WHERE organization_id=? AND id=? AND role='DRIVER' FOR SHARE
+                        """, Long.class,org,asset.driverUserId()).isEmpty()) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a driver account from this organization");
+                    }
+                    db.update("""
+                        INSERT INTO vehicles(organization_id,id,name,fleet_id,driver_user_id)
+                        VALUES (?,?,?,?,?) ON CONFLICT(organization_id,id) DO UPDATE
+                        SET name=excluded.name,fleet_id=excluded.fleet_id,driver_user_id=excluded.driver_user_id
+                        """, org,id,label(asset.name()),optional(asset.fleetId()),asset.driverUserId());
+                }
                 case DEVICES -> {
                     if (asset.vehicleId() == null || asset.vehicleId().isBlank()) {
                         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vehicle is required");
@@ -92,11 +112,12 @@ class Administration {
 
     private void saveUser(Jwt jwt, String id, Asset user) {
         if (user.email() == null || !user.email().matches("[^@\\s]+@[^@\\s]+") || user.email().length() > 254
-            || user.role() == null || !List.of("ADMIN","OPERATOR","DRIVER").contains(user.role())) {
+            || user.role() == null || !List.of("ADMIN","DRIVER").contains(user.role())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String org = jwt.getClaimAsString("org");
         String email = user.email().toLowerCase(java.util.Locale.ROOT);
+        String name = user.name() == null ? null : user.name().isBlank() ? "" : label(user.name());
         String hash = null;
         if (user.password() != null && !user.password().isBlank()) {
             int bytes = user.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -105,14 +126,27 @@ class Administration {
         }
         if ("new".equals(id)) {
             if (hash == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password is required");
-            db.update("INSERT INTO users(organization_id,email,password_hash,role) VALUES (?,?,?,?)", org,email,hash,user.role());
+            db.update("INSERT INTO users(organization_id,email,password_hash,role,name,enabled) VALUES (?,?,?,?,?,?)",
+                org,email,hash,user.role(),name, !Boolean.FALSE.equals(user.enabled()));
             return;
         }
         long userId = numericId(id);
+        var existingRoles = db.queryForList("SELECT role FROM users WHERE organization_id=? AND id=? FOR UPDATE",
+            String.class,org,userId);
+        if (existingRoles.contains("DRIVER") && "ADMIN".equals(user.role()) && Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM vehicles WHERE organization_id=? AND driver_user_id=?)
+                OR EXISTS (SELECT 1 FROM trips WHERE organization_id=? AND driver_user_id=? AND arrived_at IS NULL)
+                OR EXISTS (SELECT 1 FROM work_shifts WHERE organization_id=? AND user_id=? AND ended_at IS NULL)
+            """, Boolean.class,org,userId,org,userId,org,userId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve vehicle, open shift and open trip assignments before changing the user type");
+        }
         int changed = db.update("""
-            UPDATE users SET email=?,password_hash=COALESCE(?,password_hash),role=?
-            WHERE organization_id=? AND id=? AND (email<>? OR (?='ADMIN' AND email=?))
-            """, email,hash,user.role(),org,userId,jwt.getSubject(),user.role(),email);
+            UPDATE users SET email=?,password_hash=COALESCE(?,password_hash),role=?,
+                name=CASE WHEN ?::text IS NULL THEN name ELSE NULLIF(?,'') END,
+                enabled=COALESCE(?,enabled)
+            WHERE organization_id=? AND id=?
+              AND (email<>? OR (?='ADMIN' AND email=? AND coalesce(?,true)))
+            """, email,hash,user.role(),name,name,user.enabled(),org,userId,jwt.getSubject(),user.role(),email,user.enabled());
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 

@@ -7,3 +7,7 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 | [0001 · Traccar como frontera de telemetría](0001-traccar.md) | Propuesto | Fase 1 |
 | [0002 · Confirmación tras persistencia en FleetTrack](0002-confirmacion-de-persistencia.md) | Propuesto | Fases 1 y 3 |
 | [0003 · Reconstrucción versionada de tramos faltantes](0003-reconstruccion-versionada.md) | Propuesto | Fases 1 y 4 |
+| [0004 · Historial por viaje y perfil vial](0004-trip-history.md) | Adoptado | Punto 2 del TODO |
+| [0005 · Una cuenta por usuario](0005-user-types.md) | Adoptado | Administración e integración de viajes |
+
+- [0006 · Horas de trabajo](0006-work-hours.md)

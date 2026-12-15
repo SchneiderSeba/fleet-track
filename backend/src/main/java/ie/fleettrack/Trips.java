@@ -28,7 +28,9 @@ class Trips {
     }
 
     record Plan(String vehicleId, long driverUserId, String origin, String destination, List<String> stops,
-                String instructions, OffsetDateTime plannedStart, OffsetDateTime plannedArrival) {}
+                String instructions, OffsetDateTime plannedStart, OffsetDateTime plannedArrival,
+                String vehicleProfile, List<Coordinate> plannedRoute) {}
+    record Coordinate(Double latitude, Double longitude) {}
     record Start(UUID browser) {}
     record Assignment(UUID id, String vehicleName, String origin, String destination,
         List<String> stops, String instructions, OffsetDateTime plannedStart, OffsetDateTime plannedArrival,
@@ -78,12 +80,6 @@ class Trips {
                         row.getObject("recorded_at", OffsetDateTime.class))), jwt.getClaimAsString("org"));
     }
 
-    @GetMapping("/api/admin/trip-drivers")
-    List<Map<String,Object>> drivers(@AuthenticationPrincipal Jwt jwt) {
-        return db.queryForList("SELECT id,email FROM users WHERE organization_id=? AND role='DRIVER' ORDER BY email",
-            jwt.getClaimAsString("org"));
-    }
-
     @PostMapping("/api/admin/trips")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
@@ -97,20 +93,40 @@ class Trips {
         String origin = place(plan.origin());
         String destination = place(plan.destination());
         List<String> stops = plan.stops().stream().map(Trips::place).toList();
+        String profile = plan.vehicleProfile();
+        if (profile != null && !List.of("CAR","VAN","TRUCK").contains(profile)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid vehicle profile");
+        }
+        String route = routeGeometry(plan.plannedRoute());
         UUID id = UUID.randomUUID();
         String org = jwt.getClaimAsString("org");
         int inserted = db.update("""
             INSERT INTO trips (id,organization_id,vehicle_id,driver_user_id,origin,destination,stops,instructions,
-                planned_start,planned_arrival)
-            SELECT ?,v.organization_id,v.id,u.id,?,?,?::jsonb,?,?,?
+                planned_start,planned_arrival,vehicle_profile,planned_route)
+            SELECT ?,v.organization_id,v.id,u.id,?,?,?::jsonb,?,?,?,?,ST_GeomFromText(?,4326)
             FROM vehicles v JOIN users u ON u.organization_id=v.organization_id
-            WHERE v.organization_id=? AND v.id=? AND u.id=? AND u.role='DRIVER'
+            WHERE v.organization_id=? AND v.id=? AND u.id=? AND u.role='DRIVER' AND u.enabled
+            FOR SHARE OF u
             """, id,origin,destination,json.writeValueAsString(stops),
             plan.instructions() == null ? "" : plan.instructions().strip(),plan.plannedStart(),
-            plan.plannedArrival(),org,plan.vehicleId(),plan.driverUserId());
+            plan.plannedArrival(),profile,route,org,plan.vehicleId(),plan.driverUserId());
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle or driver not found");
         tracking.audit(jwt, "create:trip:" + id);
         return Map.of("id", id);
+    }
+
+    private static String routeGeometry(List<Coordinate> points) {
+        if (points == null || points.isEmpty()) return null;
+        if (points.size() < 2 || points.size() > 2000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid planned route");
+        var coordinates = new java.util.StringJoiner(",", "LINESTRING(", ")");
+        for (Coordinate point : points) {
+            if (point == null || point.latitude() == null || point.longitude() == null
+                || !(Math.abs(point.latitude()) <= 90 && Math.abs(point.longitude()) <= 180)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid route coordinate");
+            }
+            coordinates.add(point.longitude() + " " + point.latitude());
+        }
+        return coordinates.toString();
     }
 
     private static String place(String text) {

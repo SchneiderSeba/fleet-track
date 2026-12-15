@@ -17,8 +17,9 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     private record Client(WebSocketSession session, Instant started, Jwt token) {}
     private final ConcurrentHashMap<String,Client> clients = new ConcurrentHashMap<>();
     private final JwtDecoder decoder;
+    private final AccountAccess accounts;
 
-    LiveUpdates(JwtDecoder decoder) { this.decoder = decoder; }
+    LiveUpdates(JwtDecoder decoder, AccountAccess accounts) { this.decoder = decoder; this.accounts = accounts; }
 
     @Override public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(this, "/ws");
@@ -36,7 +37,7 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     @Override protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
         try {
             var token = decoder.decode(message.getPayload());
-            if (!java.util.List.of("ADMIN", "OPERATOR").contains(token.getClaimAsString("role"))) {
+            if (!"ADMIN".equals(token.getClaimAsString("role")) || !accounts.current(token)) {
                 session.close(CloseStatus.POLICY_VIOLATION);
                 return;
             }
@@ -57,7 +58,8 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
             try {
                 if (client.token() == null) {
                     if (client.started().plusSeconds(10).isBefore(now)) client.session().close(CloseStatus.POLICY_VIOLATION);
-                } else if (client.token().getExpiresAt() == null || client.token().getExpiresAt().isBefore(now)) {
+                } else if (client.token().getExpiresAt() == null || client.token().getExpiresAt().isBefore(now)
+                    || !accounts.current(client.token())) {
                     client.session().close(CloseStatus.POLICY_VIOLATION);
                 } else if (client.session().isOpen()) {
                     client.session().sendMessage(new TextMessage("refresh"));

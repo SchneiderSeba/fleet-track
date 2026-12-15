@@ -18,7 +18,7 @@ flowchart TD
     C --> D["Geolocalización y cola local"]
     D --> E["API móvil"]
     E -->|"Posición confirmada"| D
-    B -->|"ADMIN u OPERATOR"| F["Panel de flota"]
+    B -->|"ADMIN"| F["Panel de flota"]
     F -->|"Seleccionar dispositivo"| G["Historial REST"]
     G --> H["Mapa con recorrido"]
 ```
@@ -29,3 +29,7 @@ flowchart TD
 - **Administration** gestiona el inventario y los usuarios. El backend autoriza cada operación.
 
 Para compilar la interfaz, ejecuta `npm ci` y `npm run build` en esta carpeta. Para probarla con el backend, usa la [ejecución local](../README.md#ejecución-local).
+
+## Horas de trabajo
+
+WorkHours.tsx muestra jornadas, interrupciones y correcciones. Administración accede desde Work hours; el conductor desde My work hours. Phone.tsx abre la jornada antes de capturar y conserva el cierre pendiente en localStorage hasta confirmación. Reabrir la página online permite sincronizarlo. Cerrar el navegador conserva la jornada abierta.

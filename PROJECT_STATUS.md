@@ -1,16 +1,21 @@
 # Estado de FleetTrack
 
-脷ltima actualizaci贸n 路 14 de diciembre de 2026
+脷ltima actualizaci贸n 路 15 de diciembre de 2026
 
 Estado 路 Implementaci贸n inicial y pruebas de integraci贸n
 
 ## Completado
+
+- Usuarios unificados con exactamente ADMIN y DRIVER (V6). Se verificaron cuentas antiguas, bloqueo de OPERATOR migrado, asignaciones y aislamiento entre organizaciones. Se conserva el directorio antiguo como referencia. Las sesiones requieren nuevo inicio de sesi髇 por el identificador de usuario en JWT.
+- Punto 3 implementado con V7: jornadas desde Start sharing GPS hasta Stop sharing, interrupciones sin cierre autom醫ico, consulta del conductor y correcciones auditadas del administrador. Pruebas de API para inicio concurrente, cierre repetido, aislamiento y auditor韆; compilaci髇 de frontend y backend en Docker. Inicio online y sincronizaci髇 pendiente del cierre documentados; pendiente validaci髇 f韘ica en un m髒il y despliegue de esta revisi髇.
+
 
 - Se preserv贸 la especificaci贸n original en [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 - Se prepararon el [plan por fases](ROADMAP.md), la [arquitectura propuesta](ARCHITECTURE.md) y los [ADR iniciales](docs/adr/README.md).
 - Se documentaron los m贸dulos con diagramas de flujo y enlaces al c贸digo. Se verificaron los enlaces locales y la cobertura del [铆ndice de gu铆as](README.md#gu铆as-por-m贸dulo).
 - Se a帽adi贸 el [listado de prioridades](TODO.md) y se implementaron la asignaci贸n y el seguimiento de viajes. Docker Compose aplic贸 la migraci贸n V4 y la prueba de integraci贸n verific贸 creaci贸n, visibilidad por conductor, aislamiento entre organizaciones, salida, ubicaci贸n persistida, llegada y reintentos. La estimaci贸n usa el horario planificado y el retraso de salida.
 - Se aplic贸 un estilo com煤n al panel, las secciones de administraci贸n y la vista del conductor. La navegaci贸n del panel se verific贸 en Brave y se comprob贸 el ancho de 390 px en Viajes y Driver GPS.
+- Se implement贸 en local el punto 2 del [TODO](TODO.md). La migraci贸n V5 a帽ade el perfil vial y la l铆nea planificada. Se verificaron permisos, desv铆os, tiempos, paradas, huecos desconocidos y el filtro de v铆as. El servicio tambi茅n reconstruy贸 tres tramos de prueba con el extracto de Dubl铆n.
 - Se revisaron las API, licencias y documentaci贸n de Traccar y LeuvenMapMatching.
 - Se cre贸 el repositorio privado `SchneiderSeba/fleet-track` y se separaron los siete servicios.
 - Se a帽adi贸 `/driver` para capturar ubicaci贸n, registrar el tel茅fono en Traccar y confirmar cada posici贸n guardada. La prueba de integraci贸n verifica el recorrido con una posici贸n de ejemplo.

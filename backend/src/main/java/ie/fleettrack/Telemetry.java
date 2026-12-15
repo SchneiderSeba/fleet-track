@@ -73,7 +73,8 @@ class Telemetry {
                 SELECT EXISTS (SELECT 1 FROM simulation_settings
                   WHERE organization_id='demo' AND options->>'state'='stopped')
                 """, Boolean.class))) throw new ResponseStatusException(HttpStatus.CONFLICT, "Simulator is stopped");
-            db.update("INSERT INTO vehicles VALUES ('demo',?,?,'dublin',NULL) ON CONFLICT DO NOTHING", body.id(), body.label());
+            db.update("INSERT INTO vehicles (organization_id,id,name,fleet_id) VALUES ('demo',?,?,'dublin') ON CONFLICT DO NOTHING",
+                body.id(), body.label());
             db.update("INSERT INTO devices VALUES (?,'demo',?) ON CONFLICT DO NOTHING", body.id(), body.id());
         });
     }

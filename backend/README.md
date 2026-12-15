@@ -34,9 +34,15 @@ El procesador deduplica por dispositivo y evento. Guarda el punto y marca la ent
 
 ## Contratos de uso
 
-- `POST /api/login` devuelve un JWT y el rol. `DRIVER` usa `/api/phone/**`. `ADMIN` y `OPERATOR` consultan la flota. La administración y los cambios de simulación requieren `ADMIN`.
+- `POST /api/login` devuelve un JWT y el tipo de usuario. `DRIVER` usa `/api/phone/**`. `ADMIN` consulta y administra la flota. El backend valida que la cuenta sigue activa y conserva el tipo de la sesión.
+- `GET /api/admin/drivers` lista las cuentas `DRIVER` activas. La asignación de vehículos o viajes usa el ID de esa cuenta.
 - `GET /api/vehicles` devuelve vehículos y su última lectura. `GET /api/vehicles/{id}/history` acepta `from` y `to` y devuelve puntos ordenados, señales e intentos. Sin fechas usa las 24 horas anteriores al último punto. Devuelve hasta 10.000 puntos e indica si el intervalo se truncó.
 - `/internal/**` usa una clave de servicio y queda fuera del proxy público. `/ws` envía avisos de refresco. El contenido de la flota se consulta por REST con los permisos de la sesión.
 - `/api/admin/trips` permite crear y monitorear viajes de la organización. `/api/phone/trips` lista los viajes de la cuenta autenticada y permite registrar salida y llegada. El teléfono que inicia el viaje es la fuente de las posiciones del viaje.
+- `GET /api/admin/trips/{id}/history` y `GET /api/phone/trips/{id}/history` devuelven el historial del dispositivo asociado entre la salida y la llegada. El conductor solo puede leer su viaje. Se devuelven hasta 20.000 puntos y se indica si se alcanzó el límite.
 
 Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](../docker-compose.yml) y la [prueba de integración GPS](../tests/README.md).
+
+## Horas de trabajo
+
+WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y stop) y /api/admin/work-hours (consulta de organización y PUT por ID con corrección auditada). Véase [ADR 0006](../docs/adr/0006-work-hours.md).

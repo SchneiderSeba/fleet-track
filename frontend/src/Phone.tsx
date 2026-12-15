@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { DriverTrips } from "./Trips";
+import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
 
 type Sample = {
@@ -12,6 +13,8 @@ function storageKey(account: string) { return "fleettrack-phone:" + account.toLo
 
 export function Phone({ token, account, signOut }: { token: string; account: string; signOut: () => void }) {
   const key = storageKey(account);
+  const [busy, setBusy] = useState(false);
+  const shift = useRef<string>();
   const [active, setActive] = useState(false);
   const [label, setLabel] = useState("");
   const [message, setMessage] = useState("Ready to request your location.");
@@ -45,9 +48,17 @@ export function Phone({ token, account, signOut }: { token: string; account: str
   }
 
   function stop() {
+    if (shift.current) localStorage.setItem(key + ":stop", JSON.stringify({id:shift.current,endedAt:new Date().toISOString()}));
     clearWatch();
     setActive(false);
-    setMessage("Capture paused. Pending readings can still sync.");
+    setMessage("Capture paused. Pending readings and stop time will sync when connected.");
+    const pendingStop=localStorage.getItem(key + ":stop");
+    if(pendingStop) {
+      const stopped=JSON.parse(pendingStop);
+      void api("/phone/work-hours/"+stopped.id+"/stop",token,{method:"POST",body:JSON.stringify({endedAt:stopped.endedAt})})
+        .then(()=>{if(localStorage.getItem(key + ":stop")===pendingStop) localStorage.removeItem(key + ":stop");})
+        .catch(()=>setMessage("Stop time saved on this phone. Reopen this page online to synchronize it."));
+    }
   }
 
   useEffect(() => {
@@ -56,6 +67,21 @@ export function Phone({ token, account, signOut }: { token: string; account: str
     localStorage.setItem(key + ":id", browser.current);
     setPending(getQueue().length);
     let disposed = false;
+    async function syncWork() {
+      const pendingStop = localStorage.getItem(key + ":stop");
+      try {
+        if (pendingStop) {
+          const stop = JSON.parse(pendingStop);
+          await api("/phone/work-hours/" + stop.id + "/stop",token,{method:"POST",body:JSON.stringify({endedAt:stop.endedAt})});
+          if(localStorage.getItem(key + ":stop")===pendingStop) localStorage.removeItem(key + ":stop");
+          shift.current=undefined;
+        } else if (watch.current !== undefined && shift.current && Date.now()-lastTimestamp.current<60000) {
+          await api("/phone/work-hours/" + shift.current + "/pulse",token,{method:"POST"});
+        }
+      } catch { if(!disposed) setMessage("Work hours sync pending. Reconnect to save your stop time."); }
+    }
+    const workTimer=window.setInterval(syncWork,15000);
+    void syncWork();
     async function flush() {
       if (disposed || sending.current || !navigator.onLine || !getQueue().length) return;
       sending.current = true;
@@ -87,17 +113,29 @@ export function Phone({ token, account, signOut }: { token: string; account: str
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      window.clearInterval(workTimer);
       window.removeEventListener("online", flush);
       clearWatch();
     };
   }, [key, token]);
 
-  function start() {
+  async function start() {
     if (!window.isSecureContext || !navigator.geolocation) {
       setMessage("Open this page over HTTPS in a browser with location access.");
       return;
     }
     if (watch.current !== undefined) return;
+    if (localStorage.getItem(key + ":stop")) { setMessage("Reconnect and wait for your previous stop time to sync."); return; }
+    setBusy(true);
+    try {
+      const requestId=localStorage.getItem(key + ":shift-request") ?? crypto.randomUUID();
+      localStorage.setItem(key + ":shift-request",requestId);
+      const work=await api<{id:string;ended_at:string|null}>("/phone/work-hours/start",token,{method:"POST",body:JSON.stringify({id:requestId})});
+      localStorage.removeItem(key + ":shift-request");
+      if(work.ended_at) { setMessage("Previous shift is closed. Press Start again to open a new shift."); return; }
+      shift.current=work.id;
+    } catch(e) { setMessage((e as Error).message); return; }
+    finally { setBusy(false); }
     setActive(true);
     setMessage("Waiting for a GPS fix…");
     watch.current = navigator.geolocation.watchPosition(position => {
@@ -133,13 +171,15 @@ export function Phone({ token, account, signOut }: { token: string; account: str
 
   return <main className="phone-page">
     <div className="phone-card">
-      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong><button className="quiet with-icon" onClick={signOut}><Icon name="logout" />Sign out</button></header>
+      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong><button className="quiet with-icon" onClick={() => { clearWatch(); signOut(); }}><Icon name="logout" />Sign out</button></header>
       <h1>Driver GPS</h1>
       <p>Share this phone’s location with your fleet. Keep this page open and the screen awake while testing.</p>
       <div className="phone-status" role="status"><strong>{label || "This phone"}</strong><span>{message}</span></div>
       {last && <p className="coordinates">{last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
       <div className="phone-stats"><div><strong>{sent}</strong><span>Confirmed</span></div><div><strong>{pending}</strong><span>On this phone</span></div></div>
-      {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" onClick={start}>Start sharing GPS</button>}
+      {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" disabled={busy} onClick={() => void start()}>Start sharing GPS</button>}
+      <p>Closing this page pauses GPS but keeps your shift open. Resume sharing, then use Stop sharing to end it.</p>
+      <WorkHours token={token} />
       <DriverTrips token={token} registerPhone={registerPhone} />
     </div>
   </main>;

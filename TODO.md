@@ -5,3 +5,9 @@
 3. **Horas de trabajo.** Registrar la jornada desde **Start sharing GPS** hasta **Stop sharing**, con inicio, fin y duraci贸n por conductor. Registrar las interrupciones de se帽al sin cerrar la jornada. Permitir correcciones auditadas y mostrar al conductor sus horas.
 4. **Ficha del empleado y administraci贸n de flota.** Gestionar datos personales y laborales, licencias, vencimientos, documentos, veh铆culos, dispositivos y permisos. El conductor consulta su ficha y la informaci贸n de su veh铆culo asignado.
 5. **Eficiencia y costes.** Comparar kil贸metros, duraci贸n y paradas previstas y reales. Calcular costes por viaje y kil贸metro mediante combustible, peajes y horas de trabajo, distinguiendo costes estimados de registrados. Mostrar al conductor los tiempos previstos y su avance.
+
+## Estado de implementaci髇
+
+- Puntos 1 y 2 implementados y verificados en integraci髇 local.
+- Punto 3 implementado: jornadas por usuario DRIVER, interrupciones, consulta propia y correcciones auditadas de ADMIN. Ver [ADR 0006](docs/adr/0006-work-hours.md) para funcionamiento y l韒ites.
+- Puntos 4 y 5 pendientes.

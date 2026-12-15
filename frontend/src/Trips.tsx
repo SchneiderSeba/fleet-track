@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
+import { TripHistoryPanel } from "./TripHistory";
 
 type Assignment = {
   id: string;
@@ -19,7 +20,7 @@ type Assignment = {
 type Fix = { latitude: number; longitude: number; recordedAt: string };
 type MonitoredTrip = { assignment: Assignment; driverEmail: string; lastFix: Fix | null };
 type VehicleOption = { id: string; name: string };
-type DriverOption = { id: number; email: string };
+type DriverOption = { id: number; name: string | null; email: string };
 
 function date(value: string) {
   return new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -49,7 +50,7 @@ function FollowFix({ fix }: { fix: Fix }) {
 
 export function AdminTrips({ token, vehicles }: { token: string; vehicles: VehicleOption[] }) {
   const client = useQueryClient();
-  const drivers = useQuery({ queryKey: ["trip-drivers"], queryFn: () => api<DriverOption[]>("/admin/trip-drivers", token) });
+  const drivers = useQuery({ queryKey: ["trip-drivers"], queryFn: () => api<DriverOption[]>("/admin/drivers", token) });
   const trips = useQuery({ queryKey: ["trips"], queryFn: () => api<MonitoredTrip[]>("/admin/trips", token), refetchInterval: 5000 });
   const [selectedId, setSelectedId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -63,11 +64,19 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
     setSaving(true);
     setError("");
     try {
+      const plannedRoute = String(fields.get("plannedRoute")).split(/\r?\n/).filter(line => line.trim()).map(line => {
+        const values = line.split(",").map(value => value.trim());
+        if (values.length !== 2 || values.some(value => !value || !Number.isFinite(Number(value)))) {
+          throw new Error("Enter planned route coordinates as latitude, longitude, one pair per line.");
+        }
+        return { latitude: Number(values[0]), longitude: Number(values[1]) };
+      });
       const { id } = await api<{ id: string }>("/admin/trips", token, { method: "POST", body: JSON.stringify({
         vehicleId: fields.get("vehicleId"), driverUserId: Number(fields.get("driverUserId")),
         origin: fields.get("origin"), destination: fields.get("destination"),
         stops: String(fields.get("stops")).split(/\r?\n/).map(stop => stop.trim()).filter(Boolean),
         instructions: fields.get("instructions"),
+        vehicleProfile: fields.get("vehicleProfile"), plannedRoute,
         plannedStart: new Date(String(fields.get("plannedStart"))).toISOString(),
         plannedArrival: new Date(String(fields.get("plannedArrival"))).toISOString(),
       }) });
@@ -85,13 +94,16 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
         <label>Vehicle<select name="vehicleId" required defaultValue=""><option value="">Choose vehicle</option>
           {vehicles.map(vehicle => <option value={vehicle.id} key={vehicle.id}>{vehicle.name}</option>)}</select></label>
         <label>Driver<select name="driverUserId" required defaultValue=""><option value="">Choose driver</option>
-          {drivers.data?.map(driver => <option value={driver.id} key={driver.id}>{driver.email}</option>)}</select></label>
+          {drivers.data?.map(driver => <option value={driver.id} key={driver.id}>{driver.name ? `${driver.name} (${driver.email})` : driver.email}</option>)}</select></label>
         <label>Origin<input name="origin" required maxLength={250} /></label>
         <label>Destination<input name="destination" required maxLength={250} /></label>
         <label>Planned departure<input type="datetime-local" name="plannedStart" required /></label>
         <label>Planned arrival<input type="datetime-local" name="plannedArrival" required /></label>
         <label>Stops (one per line)<textarea name="stops" rows={3} maxLength={6274} /></label>
         <label>Instructions<textarea name="instructions" rows={3} maxLength={4000} /></label>
+        <label>Vehicle road profile<select name="vehicleProfile" required defaultValue=""><option value="">Choose profile</option>
+          <option value="CAR">Car</option><option value="VAN">Light van</option><option value="TRUCK">Truck</option></select></label>
+        <label>Planned line (optional)<textarea name="plannedRoute" rows={3} maxLength={90000} placeholder="Latitude, longitude — one pair per line" /></label>
         <div className="form-buttons"><button className="primary" disabled={saving || !drivers.data?.length || !vehicles.length}>Assign trip</button></div>
       </form>
       {(error || drivers.error) && <p role="alert" className="error empty">{error || drivers.error?.message}</p>}
@@ -121,6 +133,7 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
           <Tooltip>{selected.assignment.vehicleName}</Tooltip>
         </CircleMarker>
       </MapContainer>}
+      {selected && <TripHistoryPanel id={selected.assignment.id} token={token} />}
     </section>
   </div>;
 }
@@ -158,6 +171,7 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
       {!trip.startedAt && <button className="secondary" disabled={saving || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
       {trip.startedAt && !trip.arrivedAt && <button className="secondary" disabled={saving} onClick={() => void update(trip.id, "arrive")}>Mark arrival</button>}
       {trip.startedAt && !trip.arrivedAt && <p>Keep GPS sharing active during this trip.</p>}
+      <TripHistoryPanel id={trip.id} token={token} driver />
     </>}
   </section>;
 }

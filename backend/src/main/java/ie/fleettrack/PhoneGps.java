@@ -43,12 +43,19 @@ class PhoneGps {
         return "phone-" + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
     }
 
+    @GetMapping("/devices/{browser}")
+    PhoneVehicleLinks.Device deviceStatus(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID browser) {
+        return PhoneVehicleLinks.status(db,jwt.getClaimAsString("org"),driver(jwt),device(jwt,browser));
+    }
+
     @PostMapping("/devices/{browser}")
-    synchronized Map<String,String> register(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID browser) {
+    synchronized PhoneVehicleLinks.Device register(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID browser,
+        @RequestParam(defaultValue="false") boolean attach) {
         String id = device(jwt, browser);
         String org = jwt.getClaimAsString("org");
-        String label = "Driver phone " + id.substring(id.length() - 4).toUpperCase(java.util.Locale.ROOT);
-        if (db.queryForObject("SELECT count(*) FROM devices WHERE id=? AND organization_id=?", Long.class, id, org) == 0) {
+        String label = db.queryForObject("SELECT fleet_device_label(?)",String.class,id);
+        boolean missing = db.queryForObject("SELECT count(*) FROM devices WHERE id=? AND organization_id=?", Long.class, id, org) == 0;
+        if (missing) {
             try {
                 var match = traccar.get().uri(uri -> uri.path("/api/devices").queryParam("uniqueId", id).build())
                     .retrieve().body(JsonNode.class);
@@ -59,12 +66,20 @@ class PhoneGps {
             } catch (RestClientException error) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "GPS device registration unavailable", error);
             }
-            tx.executeWithoutResult(status -> {
-                db.update("INSERT INTO vehicles(organization_id,id,name) VALUES (?,?,?) ON CONFLICT DO NOTHING", org,id,label);
-                db.update("INSERT INTO devices VALUES (?,?,?) ON CONFLICT DO NOTHING", id,org,id);
-            });
         }
-        return Map.of("deviceId", id, "label", label);
+        if (missing || attach) tx.executeWithoutResult(status -> {
+            PhoneVehicleLinks.lock(db,org);
+            if (missing) {
+                db.update("INSERT INTO vehicles(organization_id,id,name) VALUES (?,?,?) ON CONFLICT DO NOTHING", org,id,label);
+                db.update("INSERT INTO devices(id,organization_id,vehicle_id) VALUES (?,?,?) ON CONFLICT DO NOTHING", id,org,id);
+            }
+            if (attach) PhoneVehicleLinks.attach(db,org,driver(jwt),id);
+        });
+        return PhoneVehicleLinks.status(db,org,driver(jwt),id);
+    }
+
+    private static long driver(Jwt jwt) {
+        return ((Number)jwt.getClaims().get("uid")).longValue();
     }
 
     record Sample(UUID eventId, long sequence, OffsetDateTime recordedAt, double latitude,

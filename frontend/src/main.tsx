@@ -16,8 +16,8 @@ import { ThemeProvider, ThemeToggle, useMapColors } from "./Theme";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
-type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string };
-type Vehicle = Point & { id: string; device_id: string | null; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
+type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string; source_window?: string };
+type Vehicle = Point & { id: string; device_id: string | null; device_name?: string; archived_phone?: boolean; has_phone_history?: boolean; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
@@ -117,7 +117,7 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
       lost = signals[signalIndex++].gps_status === "LOST";
       missing ||= lost;
     }
-    if (missing || end - begin > 600000 || gapTimes.some(([a, b]) => a < end && b > begin)) return;
+    if (previous.source_window !== point.source_window || missing || end - begin > 600000 || gapTimes.some(([a, b]) => a < end && b > begin)) return;
     const style = end - begin > 20000 ? "BETWEEN" : point.provenance;
     const paths = (lines[style] ??= []);
     const last = paths.at(-1);
@@ -202,10 +202,11 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
         </div>
         {selected && <div className="vehicle-detail">
           <div className="vehicle-detail-title"><h3>{selected.name}</h3><Status value={selected.connectivity} /></div>
+          {selected.device_name && selected.device_name !== selected.name && <small>GPS · {selected.device_name}</small>}
           <div className="vehicle-fix"><Icon name="location" /><span>Last confirmed fix</span>
             <strong>{selected.recorded_at ? time(selected.recorded_at) : "No fix"}</strong></div>
           {selected.gps === "LOST" && <div className="vehicle-warning"><Icon name="alert" />GPS signal lost</div>}
-          <button className="primary with-icon" disabled={!selected.device_id} onClick={openHistory}><Icon name="history" />Route history</button>
+          <button className="primary with-icon" disabled={!selected.device_id && !selected.has_phone_history} onClick={openHistory}><Icon name="history" />Route history</button>
         </div>}
       </section>
     </div>
@@ -227,7 +228,7 @@ function AttemptList({attempts}: {attempts: Attempt[]}) {
 }
 
 function useRouteHistory(token: string, selected?: Vehicle, from = "", to = "") {
-  return useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected?.device_id),
+  return useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected?.device_id || selected?.has_phone_history),
     queryFn: () => {
       const params = new URLSearchParams();
       if (from) params.set("from", new Date(from).toISOString());
@@ -238,7 +239,7 @@ function useRouteHistory(token: string, selected?: Vehicle, from = "", to = "") 
 
 function RouteStatus({ selected, route }: {selected?: Vehicle; route: ReturnType<typeof useRouteHistory>}) {
   if (!selected) return <p className="empty">Select a GPS device to view its route.</p>;
-  if (!selected.device_id) return <p className="empty">No GPS device is assigned to this vehicle.</p>;
+  if (!selected.device_id && !selected.has_phone_history) return <p className="empty">No GPS device is assigned to this vehicle.</p>;
   if (route.isError) return <p className="error empty" role="alert">{route.error.message}</p>;
   if (route.isPending) return <p className="empty" role="status">Loading route…</p>;
   const count = route.data?.positions.length ?? 0;
@@ -257,8 +258,8 @@ function TripHistory({ token, vehicles, selected, select }: {
     query.data.reconstructions,query.data.signals) : undefined,[query.data]);
   return <section className="panel">
     <div className="panel-head wrap"><h2>Route history</h2>
-      <label>GPS device<select value={selected?.device_id ? selected.id : ""} onChange={event => select(event.target.value)}><option value="">Choose device</option>
-        {vehicles.filter(item => item.device_id).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+      <label>GPS device<select value={selected?.device_id || selected?.has_phone_history ? selected.id : ""} onChange={event => select(event.target.value)}><option value="">Choose vehicle or device</option>
+        {vehicles.filter(item => item.device_id || item.has_phone_history).map(item => <option value={item.id} key={item.id}>{item.name}{item.archived_phone ? " (standalone history)" : ""}</option>)}</select></label>
       <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>To<input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>
     </div>
@@ -418,7 +419,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
         </div></header>
       <div className="workspace-content">
         {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
-        {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
+        {page === "Overview" && <Dashboard vehicles={vehicles.filter(item => !item.archived_phone)} attempts={attempts} selected={selected?.archived_phone ? undefined : selected} select={setId}
           token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
         {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
         {page === "Reconstruction" && <section className="panel">

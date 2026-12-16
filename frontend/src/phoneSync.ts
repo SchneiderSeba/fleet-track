@@ -3,8 +3,15 @@ import type { PhoneOutbox } from "./phoneOutbox";
 
 type Ack = {committed?: boolean};
 
-export async function registerPhone(token: string,browser: string) {
-  return send<{label:string}>(`/phone/devices/${browser}`,token);
+export type PhoneDevice = {label: string; vehicleName: string | null;
+  vehicleLink: "LINKED" | "ASSIGNED" | "UNLINKED" | "STANDALONE" | "AMBIGUOUS"};
+
+export function phoneDevice(token: string,browser: string) {
+  return api<PhoneDevice>(`/phone/devices/${browser}`,token,{signal:AbortSignal.timeout(10_000)});
+}
+
+export function registerPhone(token: string,browser: string,attach=false) {
+  return send<PhoneDevice>(`/phone/devices/${browser}${attach ? "?attach=true" : ""}`,token);
 }
 
 function send<T>(path: string,token: string,body?: object) {

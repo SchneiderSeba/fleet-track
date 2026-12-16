@@ -54,3 +54,7 @@ docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS
 ```
 
 La integración valida un hueco ambiguo sin geometría, inyecta una lectura ficticia tardía por el callback privado de Traccar y verifica la recuperación y el archivo de la estimación en ambos historiales. No debe apuntar a producción.
+
+## Vínculo entre teléfono y vehículo
+
+`tests/integration/phone_vehicle_link.py` requiere una pila desechable y acceso interno a Traccar simulado por el endpoint de ingesta del backend. Se ejecuta en CI desde el contenedor simulador, apuntando directamente a `http://backend:8080`. Verifica etiquetas, consulta sin alta, persistencia al iniciar sesión de nuevo, segundo navegador, GPS fijo, asignaciones ambiguas, concurrencia, aislamiento y lecturas antiguas que llegan tarde. Solo inyecta coordenadas sintéticas; no ejecutar contra producción.

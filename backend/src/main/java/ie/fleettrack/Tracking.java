@@ -34,7 +34,12 @@ class Tracking {
     @GetMapping("/vehicles")
     List<Map<String,Object>> vehicles(@AuthenticationPrincipal Jwt jwt) {
         return db.queryForList("""
-            SELECT v.id,v.name,d.id AS device_id,v.fleet_id,f.name AS fleet,
+            SELECT v.id,v.name,coalesce(l.device_id,d.id) AS device_id,
+              fleet_device_label(coalesce(l.device_id,d.id)) AS device_name,
+              moving.device_id IS NOT NULL AS archived_phone,
+              EXISTS(SELECT 1 FROM phone_vehicle_links previous
+                WHERE previous.organization_id=v.organization_id AND previous.vehicle_id=v.id) AS has_phone_history,
+              v.fleet_id,f.name AS fleet,
               ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.speed_kmh,p.heading,p.recorded_at,
               CASE WHEN h.received_at IS NULL OR h.received_at < now()-interval '30 seconds' THEN 'OFFLINE'
                    WHEN h.received_at < now()-interval '12 seconds' THEN 'DELAYED'
@@ -43,9 +48,23 @@ class Tracking {
                    ELSE COALESCE(s.gps_status,CASE WHEN p.recorded_at IS NOT NULL THEN 'VALID' ELSE 'UNKNOWN' END) END AS gps
             FROM vehicles v LEFT JOIN fleets f ON f.organization_id=v.organization_id AND f.id=v.fleet_id
             LEFT JOIN devices d ON d.organization_id=v.organization_id AND d.vehicle_id=v.id
-            LEFT JOIN device_heartbeat h ON h.device_id=d.id
-            LEFT JOIN LATERAL (SELECT * FROM gps_positions WHERE device_id=d.id ORDER BY recorded_at DESC,sequence DESC LIMIT 1) p ON true
-            LEFT JOIN LATERAL (SELECT gps_status FROM signal_events WHERE device_id=d.id ORDER BY recorded_at DESC LIMIT 1) s ON true
+            LEFT JOIN phone_vehicle_links l ON l.organization_id=v.organization_id AND l.vehicle_id=v.id AND l.unlinked_at IS NULL
+            LEFT JOIN phone_vehicle_links moving ON moving.device_id=d.id AND moving.unlinked_at IS NULL
+            LEFT JOIN device_heartbeat h ON h.device_id=coalesce(l.device_id,d.id) AND moving.device_id IS NULL
+              AND (l.linked_at IS NULL OR h.received_at>=l.linked_at)
+            LEFT JOIN LATERAL (
+              SELECT p.* FROM vehicle_device_periods w JOIN gps_positions p ON p.device_id=w.device_id
+              WHERE w.organization_id=v.organization_id AND w.vehicle_id=v.id AND w.device_id=coalesce(l.device_id,d.id)
+                AND w.period @> p.recorded_at AND (lower_inf(w.period) OR p.received_at>=lower(w.period))
+                AND (l.linked_at IS NULL OR p.recorded_at>=l.linked_at)
+              ORDER BY p.recorded_at DESC,p.sequence DESC LIMIT 1
+            ) p ON true
+            LEFT JOIN LATERAL (
+              SELECT s.gps_status FROM vehicle_device_periods w JOIN signal_events s ON s.device_id=w.device_id
+              WHERE w.organization_id=v.organization_id AND w.vehicle_id=v.id AND w.device_id=coalesce(l.device_id,d.id)
+                AND w.period @> s.recorded_at AND (l.linked_at IS NULL OR s.recorded_at>=l.linked_at)
+              ORDER BY s.recorded_at DESC LIMIT 1
+            ) s ON true
             WHERE v.organization_id=? ORDER BY v.id
             """, jwt.getClaimAsString("org"));
     }
@@ -55,35 +74,43 @@ class Tracking {
     Map<String,Object> history(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
         @RequestParam(required=false) OffsetDateTime from, @RequestParam(required=false) OffsetDateTime to) {
         String org = jwt.getClaimAsString("org");
-        var devices = db.queryForList("SELECT id FROM devices WHERE organization_id=? AND vehicle_id=?", String.class, org, id);
-        if (devices.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        String device = devices.getFirst();
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM vehicle_device_periods WHERE organization_id=? AND vehicle_id=?)
+            """,Boolean.class,org,id))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var end = to == null ? OffsetDateTime.now() : to;
         if (from == null && to == null) {
             end = db.queryForObject("""
-                SELECT COALESCE(max(recorded_at),now()) FROM gps_positions WHERE device_id=?
-                """, (rs, row) -> rs.getObject(1, OffsetDateTime.class), device);
+                SELECT COALESCE(max(p.recorded_at),now()) FROM vehicle_device_periods w
+                JOIN gps_positions p ON p.device_id=w.device_id AND w.period @> p.recorded_at
+                WHERE w.organization_id=? AND w.vehicle_id=? AND (lower_inf(w.period) OR p.received_at>=lower(w.period))
+                """,(rs,row) -> rs.getObject(1,OffsetDateTime.class),org,id);
         }
         var start = from == null ? end.minusHours(24) : from;
         if (!start.isBefore(end)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var positions = db.queryForList("""
-            SELECT recorded_at,ST_Y(point) AS latitude,ST_X(point) AS longitude,provenance,speed_kmh,heading
-            FROM gps_positions WHERE device_id=? AND recorded_at BETWEEN ? AND ?
-            ORDER BY recorded_at DESC,sequence DESC,event_id DESC LIMIT 10001
-            """, device, start, end);
+            SELECT p.recorded_at,ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.provenance,p.speed_kmh,p.heading,
+              w.device_id || ':' || coalesce(lower(w.period)::text,'unbounded') AS source_window
+            FROM vehicle_device_periods w JOIN gps_positions p ON p.device_id=w.device_id AND w.period @> p.recorded_at
+            WHERE w.organization_id=? AND w.vehicle_id=? AND (lower_inf(w.period) OR p.received_at>=lower(w.period))
+              AND p.recorded_at BETWEEN ? AND ?
+            ORDER BY p.recorded_at DESC,p.sequence DESC,p.event_id DESC LIMIT 10001
+            """,org,id,start,end);
         var gaps = db.queryForList("""
             SELECT id,start_at,end_at,
                 CASE WHEN has_inside_fix THEN 'SUPERSEDED' ELSE status END AS status,
                 active AND NOT has_inside_fix AS active,result::text AS result
             FROM (SELECT a.*,EXISTS (SELECT 1 FROM gps_positions p WHERE p.device_id=a.device_id
                     AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at) AS has_inside_fix
-                  FROM reconstruction_attempts a WHERE device_id=? AND end_at>=? AND start_at<=?) attempts
+                  FROM vehicle_device_periods w JOIN reconstruction_attempts a ON a.device_id=w.device_id
+                    AND w.period @> a.start_at AND w.period @> a.end_at
+                  WHERE w.organization_id=? AND w.vehicle_id=? AND a.end_at>=? AND a.start_at<=?) attempts
             ORDER BY start_at,id
-            """, device, start, end);
+            """,org,id,start,end);
         var signals = db.queryForList("""
-            SELECT recorded_at,gps_status FROM signal_events
-            WHERE device_id=? AND recorded_at BETWEEN ? AND ? ORDER BY recorded_at
-            """, device, start, end);
+            SELECT s.recorded_at,s.gps_status FROM vehicle_device_periods w
+            JOIN signal_events s ON s.device_id=w.device_id AND w.period @> s.recorded_at
+            WHERE w.organization_id=? AND w.vehicle_id=? AND s.recorded_at BETWEEN ? AND ? ORDER BY s.recorded_at
+            """,org,id,start,end);
         return Map.of("positions", positions.subList(0, Math.min(positions.size(), 10000)).reversed(),
             "reconstructions", gaps, "signals", signals, "truncated", positions.size() > 10000);
     }
@@ -91,9 +118,10 @@ class Tracking {
     @GetMapping("/analytics")
     Map<String,Object> analytics(@AuthenticationPrincipal Jwt jwt) {
         var attempts = db.queryForList("""
-            SELECT a.id,d.vehicle_id,a.start_at,a.end_at,a.status,a.active,a.result::text AS result
-            FROM reconstruction_attempts a JOIN devices d ON d.id=a.device_id
-            WHERE d.organization_id=? ORDER BY a.created_at DESC LIMIT 100
+            SELECT a.id,w.vehicle_id,a.start_at,a.end_at,a.status,a.active,a.result::text AS result
+            FROM reconstruction_attempts a JOIN vehicle_device_periods w ON w.device_id=a.device_id
+              AND w.period @> a.start_at AND w.period @> a.end_at
+            WHERE w.organization_id=? ORDER BY a.created_at DESC LIMIT 100
             """, jwt.getClaimAsString("org"));
         return Map.of("attempts", attempts);
     }

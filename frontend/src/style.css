@@ -354,3 +354,14 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 @media (max-width:480px) {
   .dispatch-confirm .form-buttons button,.mobile-topbar .theme-toggle {min-height:44px;}
 }
+
+.device-row { display:flex; flex-wrap:wrap; align-items:flex-start; gap:9px; padding:10px 14px; border-bottom:1px solid var(--border); }
+.device-row:last-child { border-bottom:0; }
+.device-details { display:grid; gap:3px; flex:1 1 175px; min-width:0; overflow-wrap:anywhere; }
+.device-details > span,.device-details summary { font-size:.78rem; color:var(--muted); }
+.device-details code { font-size:.73rem; }
+.device-actions { display:flex; flex-wrap:wrap; gap:6px; align-self:center; }
+.phone-vehicle { display:flex; align-items:center; gap:7px; color:var(--muted); margin-top:5px; }
+.phone-vehicle strong { color:var(--text); }
+
+.phone-heading .eyebrow { text-transform:none; letter-spacing:.08em; }

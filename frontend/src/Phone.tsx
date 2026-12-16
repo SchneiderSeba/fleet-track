@@ -9,7 +9,7 @@ import { ThemeToggle } from "./Theme";
 import { MyFleetProfile } from "./FleetRecords";
 import { clearLegacy, importLegacy, openPhoneDatabase, PhoneOutbox } from "./phoneOutbox";
 import type { GpsFix, Snapshot } from "./phoneOutbox";
-import { pulseDevice, pulseShift, registerPhone as enrollPhone, startShift, syncOutbox } from "./phoneSync";
+import { phoneDevice, pulseDevice, pulseShift, registerPhone as enrollPhone, startShift, syncOutbox, type PhoneDevice } from "./phoneSync";
 
 type Gps = "Paused" | "Waiting for GPS" | "GPS fix available" | "No GPS signal" | "GPS fix stale" | "Location permission denied";
 type Connection = "Offline" | "Network available" | "FleetTrack unavailable" | "Sign-in required";
@@ -29,7 +29,7 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
   const [snapshot,setSnapshot] = useState<Snapshot>();
   const [active,setActive] = useState(false);
   const [busy,setBusy] = useState(false);
-  const [label,setLabel] = useState("");
+  const [device,setDevice] = useState<PhoneDevice>();
   const [gps,setGps] = useState<Gps>("Paused");
   const [network,setNetwork] = useState<Connection>(navigator.onLine ? "Network available" : "Offline");
   const [message,setMessage] = useState("");
@@ -49,13 +49,17 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
     return current;
   }
 
-  async function registerPhone() {
+  async function registerPhone(attach=false): Promise<string> {
     const current = await outbox.current?.snapshot();
     if (!current) throw new Error("Open this page over HTTPS and enable browser storage.");
-    if (registered.current) return current.browser;
-    enrolling.current ??= enrollPhone(token,current.browser).then(device => {
+    if (enrolling.current) {
+      if (!attach) return enrolling.current;
+      await enrolling.current;
+    }
+    if (!attach && registered.current) return current.browser;
+    enrolling.current = enrollPhone(token,current.browser,attach).then(info => {
       registered.current = true;
-      if (mounted.current) setLabel(device.label);
+      if (mounted.current) setDevice(info);
       return current.browser;
     }).finally(() => { enrolling.current = undefined; });
     return enrolling.current;
@@ -90,6 +94,11 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       running = true;
       try {
         const before = await current.snapshot();
+        const pulsing = watch.current !== undefined && before.shift && !before.stop && Date.now() >= nextPulse;
+        if (pulsing) {
+          nextPulse = Date.now() + 10_000;
+          await registerPhone(true);
+        }
         if (before.pendingPositions || before.pendingSignals || before.stop) {
           const result = await syncOutbox(current,token,registerPhone);
           if (disposed) return;
@@ -101,8 +110,7 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
           if (result.waiting || result.closureError) retryAt = Date.now() + 4000;
         }
         if (disposed) return;
-        if (watch.current !== undefined && before.shift && !before.stop && Date.now() >= nextPulse) {
-          nextPulse = Date.now() + 10_000;
+        if (pulsing && watch.current !== undefined && before.shift) {
           // A phone can have Internet even when it cannot read GPS.
           await pulseShift(token,before.shift);
           const browser = await registerPhone();
@@ -152,7 +160,10 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       if (legacy) {
         try {clearLegacy(localStorage,account);} catch { /* Imported records are already durable. */ }
       }
-      await refresh();
+      const current = await refresh();
+      if (current && navigator.onLine) void phoneDevice(token,current.browser).then(info => {
+        if (!disposed && !registered.current) setDevice(info);
+      }).catch(() => { /* An offline-capable login does not require the metadata lookup. */ });
       void flush();
     }
     void restore().catch(error => {
@@ -262,7 +273,13 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
             onClick={() => {clearWatch();signOut();}}><Icon name="logout" /></button>
         </div>
       </header>
-      <div className="phone-heading"><p className="eyebrow">{label || "This phone"}</p><h1>Driver GPS</h1></div>
+      <div className="phone-heading"><p className="eyebrow">{device?.label || "This phone"}</p><h1>Driver GPS</h1>
+        {device?.vehicleName && <p className="phone-vehicle"><Icon name="truck" />
+          <span>{device.vehicleLink === "UNLINKED" ? "Assigned vehicle" : "Linked vehicle"} · <strong>{device.vehicleName}</strong></span></p>}
+        {device?.vehicleLink === "UNLINKED" && <small>{active ? "This phone is not the vehicle’s assigned tracker. Check Devices in Administration." :
+          "Start sharing to use this phone if the vehicle has no tracker."}</small>}
+        {device?.vehicleLink === "AMBIGUOUS" && <small>Several vehicles are assigned to you. No vehicle was linked automatically.</small>}
+      </div>
       <div className="phone-state-grid" role="status" aria-label="Phone status">
         <div className={`phone-state ${network === "Network available" ? "state-ok" : "state-watch"}`}>
           <Icon name={network === "Network available" ? "wifi" : "offline"} />

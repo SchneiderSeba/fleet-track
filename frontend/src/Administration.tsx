@@ -1,10 +1,11 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { Icon } from "./Icon";
 import { FleetRecordAdmin } from "./FleetRecords";
 
 type Asset = { id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
-  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; enabled?: boolean };
+  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; enabled?: boolean };
 const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
@@ -17,7 +18,7 @@ export function Administration({token}: {token: string}) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
-  const list = useQuery({queryKey: ["admin", tab], queryFn: () => api<Asset[]>("/admin/" + tab, token), retry: false});
+  const list = useQuery({queryKey: ["admin", tab], queryFn: () => api<Asset[]>("/admin/" + tab, token), retry: false, refetchInterval: tab === "devices" ? 8000 : false});
   const fleets = useQuery({queryKey: ["admin", "fleets"], queryFn: () => api<Asset[]>("/admin/fleets", token), enabled: formOpen && tab === "vehicles"});
   const drivers = useQuery({queryKey: ["admin", "drivers"], queryFn: () => api<Asset[]>("/admin/drivers", token), enabled: formOpen && tab === "vehicles"});
   const vehicles = useQuery({queryKey: ["admin", "vehicles"], queryFn: () => api<Asset[]>("/admin/vehicles", token), enabled: formOpen && tab === "devices"});
@@ -98,7 +99,19 @@ export function Administration({token}: {token: string}) {
     {message && <p className="empty" role="status">{message}</p>}
     {list.isError && <p className="empty error">{list.error.message}</p>}
     {!list.data?.length && !list.isError && <p className="empty">{list.isPending ? "Loading…" : "No records yet."}</p>}
-    {list.data?.map(item => <div key={item.id} className="attempt">
+    {list.data?.map(item => tab === "devices" ? <div key={item.id} className="device-row">
+      <span className="vehicle-icon"><Icon name="signal" /></span>
+      <div className="device-details"><strong>{item.name || item.id}</strong>
+        <span>{item.vehicle_id !== item.id ? item.vehicle_name || item.vehicle_id : "Standalone device"}
+          {item.automatic_link && " · Linked from Driver GPS"}</span>
+        {item.name !== item.id && <details><summary>Device ID</summary><code>{item.id}</code></details>}
+      </div>
+      <div className="device-actions">
+        <button className="secondary" onClick={() => show(item)} disabled={item.automatic_link}
+          title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
+        <button className="secondary" onClick={() => void remove(item)} disabled={item.automatic_link}>Delete</button>
+      </div>
+    </div> : <div key={item.id} className="attempt">
       <strong>{item.name || item.email || item.id}</strong><span>{item.role || item.vehicle_id || item.fleet_id || ""}</span>
       {tab === "users" && item.name && <span>{item.email}</span>}
       {tab === "vehicles" && item.registration && <span>{item.registration}</span>}

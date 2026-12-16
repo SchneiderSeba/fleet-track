@@ -111,6 +111,10 @@ Para probar recuperación, abre Driver GPS online hasta que indique que se puede
 
 El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve para comprobar la interfaz en el mismo ordenador. El móvil debe abrir la URL HTTPS de Railway. La creación del dispositivo exige iniciar sesión y cada navegador registra su propia identidad.
 
+### Usar el teléfono como GPS del vehículo asignado
+
+En **Administration → Vehicles**, asigná el vehículo a la cuenta del conductor. Si es su único vehículo asignado y está libre de otro GPS, **Start sharing GPS** en su teléfono lo vincula automáticamente. Al volver a entrar con ese navegador, conserva el vínculo. En **Administration → Devices** y en **Driver GPS** vas a ver el mismo nombre **Driver phone XXXX**. Si ya hay otro GPS, se conserva. Iniciar sesión no activa el seguimiento.
+
 ## Planificar y seguir un viaje
 
 En **Administration → Users**, crea cuentas de tipo **Admin** o **Driver**. La cuenta **Driver** se usa también al asignar un conductor a un vehículo o viaje. Los nombres de fichas antiguas sin cuenta aparecen como referencia en la edición de vehículos.

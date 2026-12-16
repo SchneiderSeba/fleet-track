@@ -18,3 +18,7 @@ La migración Flyway V10 añade la marca de cancelación, la versión y el índi
 ## Consultas de reproducción
 
 La migración V11 añade un índice de ventana por dispositivo en `reconstruction_attempts` para las consultas de intentos vigentes y reemplazados. Las posiciones GPS y las estimaciones siguen en tablas distintas. El índice no recalcula ni borra intentos anteriores.
+
+## V12: teléfono y vehículo
+
+`phone_vehicle_links` guarda la asignación automática por organización y por intervalo de captura. Los índices parciales permiten un solo vínculo activo por teléfono y por vehículo; la aplicación serializa los cambios de asignación. `vehicle_device_periods` combina esos intervalos con el vehículo original de cada dispositivo, restando los intervalos vinculados de su historial independiente. La migración no mueve posiciones existentes ni sobrescribe asignaciones manuales de `devices`.

@@ -71,9 +71,11 @@ class FleetRecords {
         String org = org(jwt);
         long id = uid(jwt);
         var vehicles = db.queryForList("""
-            SELECT v.id,v.name,v.registration,v.make,v.model,f.name AS fleet_name,d.id AS device_id
+            SELECT v.id,v.name,v.registration,v.make,v.model,f.name AS fleet_name,coalesce(l.device_id,d.id) AS device_id,
+              fleet_device_label(coalesce(l.device_id,d.id)) AS device_name
             FROM vehicles v LEFT JOIN fleets f ON f.organization_id=v.organization_id AND f.id=v.fleet_id
             LEFT JOIN devices d ON d.organization_id=v.organization_id AND d.vehicle_id=v.id
+            LEFT JOIN phone_vehicle_links l ON l.organization_id=v.organization_id AND l.vehicle_id=v.id AND l.unlinked_at IS NULL
             WHERE v.organization_id=? AND v.driver_user_id=? ORDER BY v.id
             """, org,id);
         var assigned = vehicles.stream().map(vehicle ->

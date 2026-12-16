@@ -53,3 +53,12 @@ test("vehicle history never applies an estimate across an internal real fix",() 
   const stale=vehicleTimeline([...markers,recovered],[attempt],[]);
   assert.ok(!stale.gaps.some(g=>g.status==="ESTIMATED"));
 });
+
+test("vehicle history never draws a line between different GPS source periods",() => {
+  const first={...fix(0,-6.27),source_window:"phone:first"};
+  const next={...fix(8,-6.26),source_window:"phone:second"};
+  const model=vehicleTimeline([first,next],[],[]);
+  assert.equal(model.gaps.length,1);
+  assert.deepEqual(frameAt(model,Date.parse(ts(4))),{status:"UNKNOWN",reason:"The vehicle’s GPS source changed."});
+  assert.equal(frameAt(model,Date.parse(ts(8))).status,"CONFIRMED");
+});

@@ -128,7 +128,7 @@ function attemptReason(attempt: RawAttempt | undefined, result: EngineResult | u
     : signal ? "GPS signal was lost without an accepted road match." : "No accepted road match between these GPS fixes.");
 }
 
-export function vehicleTimeline(fixes: ReplayFix[], attempts: RawAttempt[], signals: {recorded_at:string; gps_status:string}[]) {
+export function vehicleTimeline(fixes: (ReplayFix & {source_window?:string})[], attempts: RawAttempt[], signals: {recorded_at:string; gps_status:string}[]) {
   const points = fixes.slice().sort((a,b) => date(a.time)-date(b.time));
   const signalsOrdered = signals.slice().sort((a,b) => date(a.recorded_at)-date(b.recorded_at));
   const active = new Map<string,RawAttempt>();
@@ -156,6 +156,11 @@ export function vehicleTimeline(fixes: ReplayFix[], attempts: RawAttempt[], sign
     while (signal < signalsOrdered.length && date(signalsOrdered[signal].recorded_at) < end) {
       lost = signalsOrdered[signal++].gps_status === "LOST";
       missing ||= lost;
+    }
+    if (prev.source_window !== fix.source_window) {
+      gaps.push({start:prev.time,end:fix.time,status:"UNKNOWN",positions:null,reason:"The vehicle’s GPS source changed."});
+      lost = false;
+      return;
     }
     const attempt = active.get(`${begin}|${end}`);
     if (!missing && end-begin <= 30000 && !attempt) return;

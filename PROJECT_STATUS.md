@@ -94,3 +94,8 @@ Verificar captura y permisos en un teléfono físico, incluidos el inicio y la d
 - Adaptación de la referencia Triage al frontend de FleetTrack: barra lateral y menú móvil, indicadores agrupados, listas y formularios compactos, tramas de resultados y confirmación de cancelación accesible. Se mantienen los temas claro y oscuro, el mapa, el reproductor y los flujos existentes; no hay cambios de API ni de infraestructura.
 - Compilación TypeScript/Vite y 12 pruebas de tema, GPS offline y reproducción aprobadas. En Chromium con API simulada se verificaron escritorio y móvil (1440, 390 y 320 px), acceso de ambos roles, filtros, historial, tema persistente, navegación por teclado y cancelación con la versión esperada. No se conectó la vista previa a producción.
 - Pendiente de revisión visual del usuario antes de fusionar. Consultá [cómo previsualizar la rama](README.md#previsualizar-el-diseño-de-la-rama-ui).
+
+## Vínculo entre Driver GPS y vehículo
+
+- Administración y Driver GPS muestran el mismo nombre abreviado para un teléfono. Un conductor puede enlazar automáticamente su teléfono al único vehículo asignado si no tiene otra fuente. Se conserva el vínculo al volver a entrar, se evita duplicar el vehículo en vivo y no se renombran ni trasladan puntos antiguos. V12 guarda los períodos de asociación; no se modifica Traccar ni se inicia captura al iniciar sesión.
+- Comprobado con Maven, TypeScript/Vite, 13 pruebas de frontend, PostgreSQL/PostGIS y Redis locales. Integración de vínculo y regresiones de recuperación de GPS, fichas y reproductor con posiciones sintéticas, más Chromium móvil y escritorio contra la API local. No sustituye una prueba con GPS físico en producción.

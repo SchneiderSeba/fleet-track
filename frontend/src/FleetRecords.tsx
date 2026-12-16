@@ -11,7 +11,7 @@ type FleetRecord = {
   id: string; kind: RecordKind; title: string; reference?: string; expires_on?: string; file_name?: string;
 };
 type Assigned = {
-  vehicle: { id: string; name: string; registration?: string; make?: string; model?: string; fleet_name?: string; device_id?: string };
+  vehicle: { id: string; name: string; registration?: string; make?: string; model?: string; fleet_name?: string; device_id?: string; device_name?: string };
   permits: FleetRecord[];
 };
 type DriverData = { employee: Employee; records: FleetRecord[]; vehicles: Assigned[] };
@@ -158,7 +158,7 @@ export function MyFleetProfile({token}: {token: string}) {
       {data.vehicles.map(({vehicle,permits}) => <section key={vehicle.id}>
         <h4>{vehicle.name}</h4>
         <Details rows={[["Registration",vehicle.registration],["Make",vehicle.make],["Model",vehicle.model],
-          ["Fleet",vehicle.fleet_name],["GPS device",vehicle.device_id]]} />
+          ["Fleet",vehicle.fleet_name],["GPS device",vehicle.device_name ?? vehicle.device_id]]} />
         {permits.length > 0 && <RecordList records={permits} />}
       </section>)}
     </>}

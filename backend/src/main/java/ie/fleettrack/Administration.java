@@ -52,6 +52,13 @@ class Administration {
     List<Map<String,Object>> list(@AuthenticationPrincipal Jwt jwt, @PathVariable String type) {
         Tracking.requireAdmin(jwt);
         Resource resource = Resource.parse(type);
+        if (resource == Resource.DEVICES) return db.queryForList("""
+            SELECT d.id,fleet_device_label(d.id) AS name,v.id AS vehicle_id,v.name AS vehicle_name,
+              l.device_id IS NOT NULL AS automatic_link
+            FROM devices d LEFT JOIN phone_vehicle_links l ON l.device_id=d.id AND l.unlinked_at IS NULL
+            JOIN vehicles v ON v.organization_id=d.organization_id AND v.id=coalesce(l.vehicle_id,d.vehicle_id)
+            WHERE d.organization_id=? ORDER BY name,d.id
+            """,jwt.getClaimAsString("org"));
         String columns = switch (resource) {
             case VEHICLES -> """
                 id,name,fleet_id,driver_user_id,registration,make,model,
@@ -74,6 +81,7 @@ class Administration {
         if (!id.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,79}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Resource resource = Resource.parse(type);
         String org = jwt.getClaimAsString("org");
+        PhoneVehicleLinks.lock(db,org);
         try {
             switch (resource) {
                 case FLEETS -> db.update("INSERT INTO " + resource.table() +
@@ -94,8 +102,23 @@ class Administration {
                         registration(asset.registration()),FleetRecords.optional(asset.make(),80),FleetRecords.optional(asset.model(),80));
                 }
                 case DEVICES -> {
+                    var automatic = db.queryForList("""
+                        SELECT vehicle_id FROM phone_vehicle_links
+                        WHERE organization_id=? AND device_id=? AND unlinked_at IS NULL
+                        """,String.class,org,id);
+                    if (!automatic.isEmpty()) {
+                        if (automatic.getFirst().equals(asset.vehicleId())) return;
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Update the driver's vehicle assignment before moving this linked phone");
+                    }
                     if (asset.vehicleId() == null || asset.vehicleId().isBlank()) {
                         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vehicle is required");
+                    }
+                    if (Boolean.TRUE.equals(db.queryForObject("""
+                        SELECT EXISTS(SELECT 1 FROM phone_vehicle_links
+                          WHERE organization_id=? AND vehicle_id=? AND unlinked_at IS NULL)
+                        """,Boolean.class,org,asset.vehicleId()))) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,"This vehicle already has a linked phone");
                     }
                     int count = db.update("""
                         INSERT INTO devices VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET vehicle_id=excluded.vehicle_id
@@ -103,13 +126,14 @@ class Administration {
                         AND (devices.vehicle_id=excluded.vehicle_id OR NOT EXISTS
                           (SELECT 1 FROM gps_positions WHERE device_id=devices.id))
                         """, id,org,asset.vehicleId());
-                    if (count == 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+                    if (count == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "A device with recorded GPS cannot be moved manually");
                 }
                 case USERS -> saveUser(jwt, id, asset);
             }
         } catch (DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The resource is in use or the association is invalid", conflict);
         }
+        if (resource == Resource.USERS || resource == Resource.VEHICLES) PhoneVehicleLinks.closeChangedAssignments(db,org);
         tracking.audit(jwt, "save:" + resource.table() + ":" + id);
     }
 
@@ -160,6 +184,7 @@ class Administration {
         Tracking.requireAdmin(jwt);
         Resource resource = Resource.parse(type);
         String org = jwt.getClaimAsString("org");
+        PhoneVehicleLinks.lock(db,org);
         try {
             int changed = resource == Resource.USERS
                 ? db.update("DELETE FROM users WHERE organization_id=? AND id=? AND email<>?", org,numericId(id),jwt.getSubject())

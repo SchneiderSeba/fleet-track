@@ -25,6 +25,8 @@ jobs:
       - run: |
           docker compose cp tests/integration/phone_gps.py simulator:/tmp/phone_gps.py
           docker compose cp tests/integration/trip_replay.py simulator:/tmp/trip_replay.py
+          docker compose cp tests/integration/phone_vehicle_link.py simulator:/tmp/phone_vehicle_link.py
+          docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/phone_vehicle_link.py
           docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/trip_replay.py
       - run: python3 tests/integration/phone_gps.py
         env:

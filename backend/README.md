@@ -117,3 +117,13 @@ Los GPS fijos se monitorizan una vez que reportan. Los teléfonos se vigilan en
 un viaje activo o si están vinculados a un vehículo y su conductor tiene una
 jornada abierta. Se excluyen teléfonos sin actividad esperada y vehículos
 del simulador retirados, fuera del número configurado o con la simulación pausada.
+
+## Inventario (puntos 17–19)
+
+`/api/admin/inventory` consulta catálogo, ubicaciones, saldos, los últimos 100 movimientos y coste de consumo por vehículo. Los POST a `/items`, `/locations` y `/movements` validan el ámbito de la organización; `PUT /items/{id}` actualiza catálogo y mínimo sin convertir equipos serializados a granel. El recuento recibe la cantidad física absoluta y calcula el ajuste dentro de la transacción.
+
+`/api/admin/equipment` registra series y entregas. `/api/phone/equipment` permite al conductor consultar sus entregas y confirmar recepción y devolución con condición, notas y evidencia opcional JPEG/PNG. Las fotos se normalizan y solo se descargan autenticadas, sin caché. Los equipos devueltos como dañados permanecen fuera del stock disponible.
+
+`/api/admin/purchasing` registra proveedores, pedidos de un artículo no serializado con precio unitario EUR y fecha prevista, y entregas parciales con una clave UUID estable por confirmación. No envía pedidos ni efectúa pagos. `/api/admin/alerts/inventory` consulta y reconoce alertas por existencias bajas. La reconciliación programada cierra el incidente al alcanzar el mínimo.
+
+El consumo desde una ubicación de vehículo conserva su coste medio ponderado si hay una valoración conocida. Los consumos sin precio se presentan como no valorados y no se agregan automáticamente a los costes de viaje.

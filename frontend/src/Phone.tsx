@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "./api";
 import { DriverTrips } from "./Trips";
+import { EquipmentPanel } from "./EquipmentPanel";
 import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./Theme";
@@ -312,6 +313,7 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
         {" "}Keep this page in the foreground while sharing. Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records.</p>
       <MyFleetProfile token={token} />
       <WorkHours token={token} />
+      <EquipmentPanel token={token} />
       <DriverTrips token={token} registerPhone={registerPhone} />
     </div>
   </main>;

@@ -44,3 +44,9 @@ incidente abierto por organización, regla y dispositivo o viaje. Una evaluació
 serializada con bloqueo transaccional evita duplicados entre réplicas; el
 historial no bloquea la baja de un activo. La migración no modifica
 viajes ni observaciones GPS existentes.
+
+## Inventario, equipos y compras (V17–V19)
+
+V17 incorpora catálogo, ubicaciones por depósito o vehículo, saldos y movimientos auditables. `inventory_change` bloquea el artículo antes de modificar el saldo: los traslados son atómicos y no se permiten cantidades negativas. La valoración media se transfiere con el stock y no se inventa un precio cuando falta.
+
+V18 incorpora series y entregas; un índice parcial impide dos asignaciones activas para el mismo equipo. La devolución dañada no repone stock. V19 incorpora proveedores, pedidos, recepciones idempotentes por pedido y UUID, y alertas de stock con un único incidente abierto por artículo y organización. Las tres migraciones son aditivas.

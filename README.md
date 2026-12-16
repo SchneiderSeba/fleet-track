@@ -181,3 +181,11 @@ Ejecuta `python tests/integration/phone_gps.py` con los contenedores activos. Pa
 ### Horas de trabajo
 
 El conductor usa Start sharing GPS y Stop sharing para registrar su jornada. ADMIN consulta Work hours y corrige horarios con motivo obligatorio. Cerrar la web no cierra la jornada; reabrirla permite retomarla y sincronizar cierres pendientes. El inicio requiere Internet. Los cortes de señal no descuentan horas.
+
+## Inventario, equipos y compras
+
+En **Inventory → Stock**, creá los artículos del catálogo y los depósitos o ubicaciones de vehículos reales. Registrá una entrada, un traslado o un recuento. El historial conserva quién hizo cada cambio y por qué. Los consumos en una ubicación de vehículo aparecen en **Vehicle consumption costs**.
+
+- **Equipment:** creá un artículo con **Track individual serial numbers**, registrá cada equipo en un depósito y asignalo a un conductor. El conductor confirma recepción y devolución en **My equipment** en `/driver`. Una devolución dañada no vuelve al stock disponible.
+- **Purchasing:** creá un proveedor y un pedido indicando artículo, destino, precio en euros y fecha prevista. Registrá solo lo que llegó; lo restante queda pendiente. La app registra el pedido, no lo envía al proveedor.
+- **Alerts → Inventory alerts:** muestra existencias por debajo del mínimo configurado, sumadas entre las ubicaciones de la organización. Al reponerlas, el incidente se cierra automáticamente.

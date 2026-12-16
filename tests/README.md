@@ -87,3 +87,16 @@ Comprueba una desconexión y recuperación en el mismo incidente, reconocimiento
 idempotente, límites de reglas, pérdida explícita de GPS, dato tardío,
 desvío breve frente a sostenido, captura obsoleta y aislamiento por organización.
 Nunca se debe apuntar a producción.
+
+## Inventario, equipos y compras
+
+Usá una base descartable. Cargá las cuentas de prueba de otra organización y corré las tres suites contra el backend. Para compras, el cliente `psql` debe apuntar a la misma base, con las variables `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` y autenticación local:
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql
+FLEET_TEST_INVENTORY=1 python3 tests/integration/inventory.py
+FLEET_TEST_INVENTORY=1 python3 tests/integration/equipment.py
+FLEET_TEST_INVENTORY=1 python3 tests/integration/purchasing.py
+```
+
+Si PostgreSQL no publica un puerto en Compose, ejecutá la tercera suite con el cliente `psql` dentro de la red de pruebas o contra una instalación local aislada. Las pruebas cubren transferencias 10→7+3, rechazo de sobregiro concurrente, permisos, evidencia privada, exclusión de equipos dañados y recepción repetida de 6 de 10 sin aumentar dos veces el inventario.

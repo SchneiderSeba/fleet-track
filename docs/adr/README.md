@@ -14,3 +14,5 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 - [0007 · Eficiencia del viaje y costes](0007-trip-efficiency.md)
 - [0008 · Vínculo entre teléfono y vehículo](0008-phone-vehicle-links.md)
 - [0009 · Centro de alertas operativas](0009-operational-alerts.md)
+
+- [0010: inventario transaccional y equipos serializados](0010-fleet-inventory.md)

@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Icon } from "./Icon";
+import { InventoryAlerts } from "./PurchasingPanel";
 
 type Rules = {offlineSeconds:number;gpsLossSeconds:number;deviationMeters:number;deviationSeconds:number};
 type Kind = "OFFLINE"|"GPS_LOST"|"OFF_ROUTE";
@@ -102,5 +103,6 @@ export function OperationalAlerts({token,openVehicle,openTrip,hasVehicle}:{token
         {i.tripId && <button className="secondary" onClick={()=>openTrip(i.tripId!)}>Open trip</button>}
       </div>
     </article>)}</div>
+    <InventoryAlerts token={token} filter={filter} />
   </section>;
 }

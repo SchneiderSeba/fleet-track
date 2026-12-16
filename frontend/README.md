@@ -113,3 +113,9 @@ dejó de monitorizar. **Acknowledge** registra quién lo revisó sin cerrarlo.
 **Open trip** abre el viaje asociado. **Configure thresholds** ajusta los
 segundos de espera y el ancho del corredor para la organización. Las tarjetas
 se actualizan cada cinco segundos y no envían notificaciones externas.
+
+## Inventario, equipos y compras
+
+El panel **Inventory** del administrador tiene tres pestañas: **Stock** para catálogo, ubicaciones, movimientos y coste de consumo de vehículos; **Equipment** para registrar y asignar series; y **Purchasing** para proveedores, pedidos y recepciones parciales. Tras un error de red, reintentar una misma recepción en la misma pestaña conserva su identificador.
+
+**My equipment**, en `/driver`, solo muestra las asignaciones del conductor autenticado. Puede confirmar recepción y devolución, indicar estado y adjuntar una foto opcional; requiere conexión. **Alerts → Inventory alerts** comparte el filtro abierto/cerrado con los incidentes operativos.

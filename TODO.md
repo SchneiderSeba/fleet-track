@@ -61,4 +61,7 @@ Las propuestas 11 a 19 mantienen los dos permisos existentes. Cada `ADMIN` gesti
 - Punto 10 completado: [reproductor de rutas](README.md#reproducir-rutas), abstención explicada, estimaciones reemplazadas consultables y [evaluación sintética](reconstruction-service/README.md#evaluación-reproducible).
 - Punto 9 completado: paradas ordenadas, visitas u omisiones confirmadas por el conductor, proximidad GPS separada y [ETA con caducidad](frontend/README.md#paradas-de-un-viaje).
 - Punto 8 completado: [centro de alertas operativas](frontend/README.md#centro-de-alertas-operativas) con reglas configurables, reconocimiento, recuperación y un incidente por condición.
-- Puntos 11 a 19 propuestos y pendientes de implementación.
+- Puntos 11 a 16 propuestos y pendientes de implementación.
+- Punto 17 completado: catálogo, inventario por depósito y vehículo, traslados atómicos y recuentos auditados.
+- Punto 18 completado: registro por serie, asignación, recepción y devolución por el conductor, y evidencia privada de daños.
+- Punto 19 completado: mínimos y alertas de stock, proveedores, pedidos con entregas parciales sin duplicados y coste de consumo asociado al vehículo.

@@ -9,6 +9,7 @@ import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
+import { InventoryWorkspace } from "./InventoryWorkspace";
 import { OperationalAlerts } from "./OperationalAlerts";
 import { SimulationCleanup, useSimulationVehicles } from "./SimulationCleanup";
 import { RouteReplay } from "./RouteReplay";
@@ -25,8 +26,8 @@ type Attempt = { id: number; start_at: string; end_at: string; status: string; a
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
 type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
 const queryClient = new QueryClient();
-const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours", "Alerts"];
-const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock", "alert"];
+const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours", "Alerts", "Inventory"];
+const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock", "alert", "layers"];
 const metricLabels = ["Total vehicles", "Vehicles online", "Vehicles offline", "GPS alerts"];
 const metricIcons: IconName[] = ["truck", "wifi", "offline", "alert"];
 const metricColors = ["total", "green", "slate", "amber"];
@@ -361,7 +362,7 @@ function WorkspaceNavigation({page, session, navigate, signOut}: {
   }, []);
   const brand = <div className="brand"><span className="brand-mark"><Icon name="truck" /></span><span>FleetTrack</span></div>;
   const contents = <><span className="nav-caption">Workspace</span>
-    <nav aria-label="Main navigation">{pages.map((item, index) => (item !== "Trips" || session.role === "ADMIN") &&
+    <nav aria-label="Main navigation">{pages.map((item, index) => (!["Trips","Inventory"].includes(item) || session.role === "ADMIN") &&
       <button key={item} type="button" aria-current={page === item ? "page" : undefined} onClick={() => {
         navigate(item); close();
       }}><Icon name={pageIcons[index]} />{displayPage(item)}</button>)}</nav>
@@ -464,6 +465,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
           <AttemptList attempts={attempts} />
         </section>}
         {page === "Simulation" && <Simulation token={session.token} />}
+        {page === "Inventory" && <InventoryWorkspace token={session.token} />}
         {page === "Administration" && <Administration token={session.token} />}
         {page === "Alerts" && <OperationalAlerts token={session.token}
           hasVehicle={vehicleId=>vehicles.some(item=>item.id===vehicleId&&!item.archived_phone)}

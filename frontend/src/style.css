@@ -415,3 +415,29 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 .incident-card dt { color:var(--muted); }
 .incident-card dd { margin:0; }
 .incident-card .form-buttons { flex-wrap:wrap; }
+
+.inventory-layout,.inventory-form { display:grid; gap:12px; min-width:0; }
+.inventory-body { padding:14px; min-width:0; }
+.inventory-body > :first-child { margin-top:0; }
+.inventory-body > :last-child { margin-bottom:0; }
+.inventory-body p, .inventory-card p { color:var(--muted); }
+.inventory-body p.error { color:var(--danger); }
+.inventory-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:12px; }
+.inventory-grid + .inventory-grid { margin-top:12px; }
+.inventory-card { border:1px solid var(--border); border-radius:var(--radius); padding:12px; overflow-wrap:anywhere; }
+.inventory-card header, .inventory-actions { display:flex; align-items:start; justify-content:space-between; gap:10px; }
+.inventory-card header p { margin:3px 0 0; }
+.inventory-card ul, .inventory-history { margin:0; padding:0; list-style:none; }
+.inventory-warning { color:var(--warn); }
+.inventory-form label { min-width:0; }
+.inventory-form .inventory-check { display:flex; align-items:center; gap:8px; }
+.inventory-check input { width:auto; }
+.inventory-form > button { justify-self:start; }
+.inventory-history li { display:grid; gap:3px; padding:10px 0; overflow-wrap:anywhere; }
+.inventory-history li + li { border-top:1px solid var(--border); }
+.inventory-history span { color:var(--muted); font-size:.84rem; }
+.inventory-nav { display:flex; flex-wrap:wrap; gap:8px; }
+.equipment-panel > details { margin-top:10px; }
+.equipment-panel details > summary { cursor:pointer; padding-block:5px; overflow-wrap:anywhere; }
+.equipment-panel details > form { margin-top:8px; }
+.equipment-panel form button { justify-self:start; }

@@ -6,6 +6,8 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Completado
 
+- Puntos 17–19 implementados en la rama `feat/inventory-equipment-purchasing`: inventario por depósito/vehículo, equipos serializados, proveedores, entregas parciales, alertas y coste de consumo. Las V17–V19 se aplicaron en PostgreSQL 17/PostGIS y las pruebas HTTP cubrieron saldos, concurrencia, aislamiento, evidencia privada y recepción idempotente. Producción sin cambios.
+
 - Usuarios unificados con exactamente ADMIN y DRIVER (V6). Se verificaron cuentas antiguas, bloqueo de OPERATOR migrado, asignaciones y aislamiento entre organizaciones. Se conserva el directorio antiguo como referencia. Las sesiones requieren nuevo inicio de sesión por el identificador de usuario en JWT.
 - Punto 3 implementado con V7: jornadas desde Start sharing GPS hasta Stop sharing, interrupciones sin cierre automático, consulta del conductor y correcciones auditadas del administrador. Pruebas de API para inicio concurrente, cierre repetido, aislamiento y auditoría; compilación de frontend y backend en Docker. Inicio online y sincronización pendiente del cierre documentados; pendiente validación física en un móvil y despliegue de esta revisión.
 

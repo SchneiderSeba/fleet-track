@@ -1,0 +1,7 @@
+# ADR 0010: inventario transaccional y equipos serializados
+
+- **Contexto:** las cantidades por ubicación, las asignaciones individuales y las recepciones de compras deben compartir una única fuente de saldos, sin alterar la telemetría ni imputar gastos desconocidos.
+- **Decisión:** PostgreSQL conserva un saldo por organización, artículo y ubicación junto con un historial de movimientos. Los flujos bloquean el artículo antes del saldo; el traslado escribe dos movimientos en la misma transacción. Las recepciones bloquean el pedido y usan un UUID por operación. Cada equipo tiene una serie única en su organización; una asignación abierta descuenta disponibilidad y una devolución usable la repone.
+- **Alertas:** volumen agregado por artículo entre depósitos y vehículos, comparado con su mínimo. La reconciliación cierra el aviso al recuperar el saldo, conservando el reconocimiento. No se envían avisos externos.
+- **Coste:** media ponderada de entradas con valor conocido; un traslado conserva esa base. Si se mezcla stock sin precio, se muestra coste desconocido hasta agotar ese saldo. El consumo en vehículo queda asociado a ese vehículo; no se duplica como gasto en los costes de viaje.
+- **Límites:** un artículo por pedido, sin facturación ni envío a proveedores. Las series se registran individualmente y los equipos devueltos dañados quedan fuera de disponibilidad; no hay flujo de reparación. El historial y las pruebas funcionan sin GPS ni Traccar.

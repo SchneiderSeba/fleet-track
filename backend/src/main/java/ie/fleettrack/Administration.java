@@ -82,6 +82,11 @@ class Administration {
         Resource resource = Resource.parse(type);
         String org = jwt.getClaimAsString("org");
         PhoneVehicleLinks.lock(db,org);
+        if ((resource == Resource.DEVICES || resource == Resource.VEHICLES) && id.matches("sim-[0-9]{3}")
+            && !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM " + resource.table() +
+                " WHERE organization_id=? AND id=?)",Boolean.class,org,id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"This ID is reserved for the simulator");
+        }
         try {
             switch (resource) {
                 case FLEETS -> db.update("INSERT INTO " + resource.table() +
@@ -185,6 +190,12 @@ class Administration {
         Resource resource = Resource.parse(type);
         String org = jwt.getClaimAsString("org");
         PhoneVehicleLinks.lock(db,org);
+        if ("demo".equals(org) && (resource == Resource.DEVICES || resource == Resource.VEHICLES)
+            && Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM simulator_slots WHERE device_id=? AND state<>'RETIRED')
+                """,Boolean.class,id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Delete simulator-generated assets from Simulation");
+        }
         try {
             int changed = resource == Resource.USERS
                 ? db.update("DELETE FROM users WHERE organization_id=? AND id=? AND email<>?", org,numericId(id),jwt.getSubject())

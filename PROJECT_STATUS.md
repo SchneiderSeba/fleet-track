@@ -104,3 +104,7 @@ Verificar captura y permisos en un teléfono físico, incluidos el inicio y la d
 
 Las simulaciones nuevas conservan las esquinas del grafo vial en la telemetría. Live fleet y Trip history omiten los enlaces sin continuidad verificable; el histórico anterior se conserva. El marcador del replay sigue el trazado disponible y conserva la última posición registrada, etiquetada, en los huecos sin evidencia.
 Verificado con 100 semillas viales de Dublín, pruebas de cola y del timeline, Chromium en ambos temas y APIs locales con PostgreSQL/PostGIS. La evaluación sintética del motor de reconstrucción no cambió.
+
+### Limpieza de simulación individual o masiva
+
+Agregada en Simulation. Las rutas sintéticas se pueden eliminar sin borrar viajes planificados, GPS real ni vehículos con dependencias. V13 conserva las solicitudes y bloquea reenvíos de generaciones anteriores. Verificado en PostgreSQL/PostGIS, con los tests del worker para SQLite y con Chromium para confirmación, protección y estado pendiente. No se aplicó ningún borrado a producción.

@@ -9,6 +9,7 @@ import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
+import { SimulationCleanup, useSimulationVehicles } from "./SimulationCleanup";
 import { RouteReplay } from "./RouteReplay";
 import { vehicleTimeline, type HistorySource } from "./routeReplay";
 import { Icon, type IconName } from "./Icon";
@@ -293,6 +294,8 @@ const simulationFields = [
 function Simulation({ token }: { token: string }) {
   const settings = useQuery({queryKey: ["simulation"], queryFn: () => api<Record<string, number | string>>("/simulation", token)});
   const client = useQueryClient();
+  const vehicles=useSimulationVehicles(token);
+  const cleanupPending=Boolean(vehicles.data?.some(row => row.state==="PENDING"));
   const [values, setValues] = useState<Record<string, number>>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -312,8 +315,10 @@ function Simulation({ token }: { token: string }) {
       <input type="number" min={min} max={max} step={step} value={values[key] ?? settings.data?.[key] ?? fallback}
         onChange={event => setValues({...values, [key]: Number(event.target.value)})} /></label>)}</div>
     <div className="legend">{[["running","Start"],["paused","Pause"],["stopped","Stop"],["reset","Reset"]].map(([value,label]) =>
-      <button key={value} className={value === "running" ? "primary" : "secondary"} disabled={busy} onClick={() => void control(value)}>{label}</button>)}</div>
+      <button key={value} className={value === "running" ? "primary" : "secondary"} disabled={busy || (value==="running" && cleanupPending)} onClick={() => void control(value)}>{label}</button>)}</div>
+    {cleanupPending && <p className="empty" role="status">Start is unavailable until simulator storage cleanup finishes.</p>}
     {message && <p className="empty" role="status">{message}</p>}
+    <SimulationCleanup token={token} vehicles={vehicles} />
   </section>;
 }
 

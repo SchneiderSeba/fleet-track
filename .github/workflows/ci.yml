@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s simulator -p test_road_trace.py
+      - run: python3 -m unittest discover -s simulator -p 'test_*.py'
       - run: docker compose up --build -d --wait --wait-timeout 240
       - run: docker compose exec -T reconstruction python - < reconstruction-service/test_road_profiles.py
       - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql

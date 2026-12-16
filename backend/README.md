@@ -73,3 +73,9 @@ Si una lectura persistida cae entre las dos anclas, ambos históricos excluyen i
 - El historial de vehículos usa períodos de captura. Los puntos anteriores al enlace, aunque lleguen tarde, no pasan al vehículo. Tampoco se dibujan reconstrucciones que atraviesen un cambio de vínculo. El historial de un viaje conserva la identidad que se registró al iniciarlo.
 
 El historial de vehículos identifica muestras del simulador y expone `simulation_trace` acotado desde la misma entrada de telemetría que produjo cada posición. Incluye la ejecución, ordinal y vértices viales cruzados desde la muestra anterior; las posiciones históricas sin metadato se conservan. No cambia el esquema ni se usa esa geometría como entrada del motor de reconstrucción.
+
+### Limpieza de simulación
+
+`GET /api/simulation/vehicles` lista los dispositivos registrados por el simulador y su motivo de protección, si corresponde. `DELETE /api/simulation/vehicles/{id}?confirm=true` elimina uno; `DELETE /api/simulation/vehicles?confirm=true` elimina todos los elegibles y devuelve los IDs protegidos. Solo puede operar un administrador de la organización demo. Los viajes despachados, asignaciones de conductor, documentos y vínculos de GPS real se conservan; una referencia protege el vehículo completo.
+
+La limpieza elimina del backend las posiciones, señales, latidos, cola de entrada y reconstrucciones del dispositivo, detiene el simulador y deja una solicitud durable para borrar su dispositivo en Traccar y sus registros locales. No se puede iniciar otra simulación hasta el acuse del worker. Cada baja rota la generación para que una lectura retrasada no reaparezca al reutilizar el ID. V13 adopta solo los vehículos del simulador anterior que coinciden con la estructura original y no tienen indicios de administración manual.

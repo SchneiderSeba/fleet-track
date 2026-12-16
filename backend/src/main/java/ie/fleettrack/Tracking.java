@@ -139,12 +139,17 @@ class Tracking {
     }
 
     @PutMapping("/simulation")
+    @org.springframework.transaction.annotation.Transactional
     void simulation(@AuthenticationPrincipal Jwt jwt, @RequestBody JsonNode options) {
         requireAdmin(jwt);
         if (!"demo".equals(jwt.getClaimAsString("org"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (!List.of("running","paused","stopped","reset").contains(options.path("state").asText())
             || options.path("vehicles").asInt() < 1 || options.path("vehicles").asInt() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        PhoneVehicleLinks.lock(db,"demo");
+        if ("running".equals(options.path("state").asText()) && SimulationCleanup.hasPending(db)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Wait for simulator data cleanup to finish before starting");
         }
         db.update("""
             INSERT INTO simulation_settings VALUES (?,?::jsonb,now())

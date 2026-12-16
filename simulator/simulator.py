@@ -67,8 +67,9 @@ def meters(a, b):
 
 
 class Vehicle:
-    def __init__(self, number, route):
+    def __init__(self, number, route, generation=None):
         self.id = f"sim-{number:03}"
+        self.generation = generation
         self.route = route
         self.index = 0
         self.offset = 0.0
@@ -130,7 +131,8 @@ class Simulator:
         for device in devices:
             unique_id = device.get("uniqueId", "")
             if (len(unique_id) == 7 and unique_id.startswith("sim-") and unique_id[4:].isdigit()
-                    and device.get("name", "").startswith("Dublin shuttle ")):
+                    and device.get("name") == f"Dublin shuttle {int(unique_id[4:]):02}"
+                    and not (device.get("attributes") or {}).get("fleetSimulatorGeneration")):
                 request(TRACCAR + f"/api/devices/{device['id']}", headers=self.session, method="DELETE")
         with self.db:
             self.db.execute("DELETE FROM queue")
@@ -140,17 +142,61 @@ class Simulator:
         self.run_id = uuid.uuid4().hex
         print("Retired simulator devices and cleared simulator-only records.")
 
+    def purge_pending(self):
+        try:
+            pending = internal("simulation-cleanup") or []
+        except urllib.error.HTTPError as error:
+            if error.code == 404:  # Previous backend during a rolling release.
+                return
+            raise
+        if not pending:
+            return
+        devices = request(TRACCAR + "/api/devices", headers=self.session) or []
+        by_id = {device["uniqueId"]: device for device in devices}
+        for entry in pending:
+            device = entry["id"]
+            former = entry["retiring_generation"]
+            if any(v.id == device and v.generation not in (former, None) for v in self.vehicles.values()):
+                continue  # An outdated cleanup cannot clear a newer generation.
+            self.vehicles = {n: v for n, v in self.vehicles.items() if v.id != device}
+            with self.db:
+                self.db.execute("DELETE FROM queue WHERE device=?", (device,))
+                self.db.execute("DELETE FROM ground_truth WHERE device=?", (device,))
+            match = by_id.get(device)
+            if match:
+                if match.get("name") != f"Dublin shuttle {int(device[4:]):02}":
+                    print(f"{device} cleanup pending: Traccar device name does not match the simulator.")
+                    continue
+                tag = (match.get("attributes") or {}).get("fleetSimulatorGeneration")
+                if tag != former and (tag or not entry["retiring_legacy"]):
+                    print(f"{device} cleanup pending: Traccar reports a different simulator generation.")
+                    continue
+                try:
+                    request(TRACCAR + f"/api/devices/{match['id']}", headers=self.session, method="DELETE")
+                except urllib.error.HTTPError as error:
+                    if error.code != 404:
+                        raise
+            internal(f"simulation-cleanup/{device}/complete", {"generation": entry["generation"]})
+
     def vehicle(self, number):
         if number not in self.vehicles:
             if self.session is None:
                 self.session = traccar_session()
             path = request(RECONSTRUCTION + f"/demo/route?seed={number}")
-            vehicle = Vehicle(number, path)
             label = f"Dublin shuttle {number:02}"
-            devices = request(TRACCAR + "/api/devices", headers=self.session)
-            if not any(d["uniqueId"] == vehicle.id for d in devices):
-                request(TRACCAR + "/api/devices", {"name": label, "uniqueId": vehicle.id}, self.session)
-            internal("devices", {"id": vehicle.id, "label": label})
+            registration = internal("devices", {"id": f"sim-{number:03}", "label": label}) or {}
+            vehicle = Vehicle(number, path, registration.get("generation"))
+            devices = request(TRACCAR + "/api/devices", headers=self.session) or []
+            existing = next((d for d in devices if d["uniqueId"] == vehicle.id), None)
+            if existing is None:
+                attributes = {"fleetSimulatorGeneration": vehicle.generation} if vehicle.generation else {}
+                request(TRACCAR + "/api/devices",
+                        {"name": label, "uniqueId": vehicle.id, "attributes": attributes}, self.session)
+            else:
+                tag = (existing.get("attributes") or {}).get("fleetSimulatorGeneration")
+                if existing.get("name") != label or (tag != vehicle.generation
+                        and (tag or not registration.get("legacy", False))):
+                    raise ValueError(f"{vehicle.id} Traccar identity does not match the simulator")
             self.vehicles[number] = vehicle
         return self.vehicles[number]
 
@@ -181,11 +227,12 @@ class Simulator:
             self.db.execute("INSERT INTO ground_truth VALUES(?,?,?,?,?,?,?)",
                             (self.run_id, vehicle.id, recorded_at, lat, lon, gps, online))
             if gps != vehicle.gps:
-                self.enqueue(vehicle.id, "signal", {"recordedAt": recorded_at, "gpsStatus": gps}, due)
+                self.enqueue(vehicle.id, "signal", {"recordedAt": recorded_at, "gpsStatus": gps, "generation": vehicle.generation}, due)
                 vehicle.gps = gps
             if gps != "LOST":
                 self.enqueue(vehicle.id, "position", {
                     "id": vehicle.id, "timestamp": recorded_at, "valid": 1,
+                    **({"fleetSimulatorGeneration": vehicle.generation} if vehicle.generation else {}),
                     "lat": fix_lat, "lon": fix_lon,
                     "fleetRouteTrace": json.dumps({"run": self.run_id, "step": vehicle.sample_number,
                                                    "via": via}, separators=(",", ":")),
@@ -227,7 +274,7 @@ class Simulator:
                 self.db.executemany("DELETE FROM queue WHERE device=? AND event=?",
                                     ((device, event) for event in confirmed or []))
         empty = self.db.execute("SELECT 1 FROM queue WHERE device=? LIMIT 1", (device,)).fetchone() is None
-        internal("heartbeat", {"deviceId": device, "synced": empty})
+        internal("heartbeat", {"deviceId": device, "synced": empty, "generation": vehicle.generation})
 
     def run(self):
         next_sample = 0.0
@@ -238,6 +285,7 @@ class Simulator:
                 if self.session is None:
                     self.session = traccar_session()
                 self.cleanup(options.get("cleanupToken"))
+                self.purge_pending()
                 state = options.get("state", "running")
                 if state == "reset" and previous != state:
                     self.vehicles.clear()

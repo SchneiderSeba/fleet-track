@@ -373,3 +373,11 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 .replay-cursor--recovered,.replay-cursor--simulated { background:#234f96; }
 .replay-cursor--estimated { background:#78500a; }
 .replay-cursor--last { background:#424650;border-style:dashed; }
+
+.simulation-cleanup { border-top:1px solid var(--border); }
+.simulation-cleanup .panel-head p { margin:4px 0 0;color:var(--muted);font-size:.84rem; }
+.simulation-cleanup-list { margin:0;padding:0;list-style:none; }
+.simulation-cleanup-list li { display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 15px;border-bottom:1px solid var(--border);overflow-wrap:anywhere; }
+.simulation-cleanup-list li div { display:grid;gap:3px; }
+.simulation-cleanup-list li span { color:var(--muted);font-size:.8rem; }

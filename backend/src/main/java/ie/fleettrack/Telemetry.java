@@ -61,22 +61,68 @@ class Telemetry {
     }
 
     record Device(String id, String label) {}
-    record Event(String deviceId, String eventId, String recordedAt, String gpsStatus) {}
+    record Event(String deviceId, String eventId, String recordedAt, String gpsStatus, String generation) {}
 
     @PostMapping("/devices")
-    void register(@RequestHeader("X-Fleet-Key") String key, @RequestBody Device body) {
+    @org.springframework.transaction.annotation.Transactional
+    Map<String,Object> register(@RequestHeader("X-Fleet-Key") String key, @RequestBody Device body) {
         authenticate(key);
         if (body.id() == null || !body.id().matches("sim-[0-9]{3}") ||
-            body.label() == null || body.label().length() > 80) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        tx.executeWithoutResult(status -> {
+            body.label() == null || !body.label().equals(String.format(java.util.Locale.ROOT,
+                "Dublin shuttle %02d",Integer.parseInt(body.id().substring(4))))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        PhoneVehicleLinks.lock(db,"demo");
+        if (Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM simulation_settings
+              WHERE organization_id='demo' AND options->>'state'<>'running')
+            """, Boolean.class)) || SimulationCleanup.hasPending(db)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Simulator is not accepting new vehicles");
+        }
+        var managed = db.queryForList("""
+            SELECT state FROM simulator_slots WHERE device_id=?
+            """,String.class,body.id());
+        if (managed.isEmpty() || "RETIRED".equals(managed.getFirst())) {
             if (Boolean.TRUE.equals(db.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM simulation_settings
-                  WHERE organization_id='demo' AND options->>'state'='stopped')
-                """, Boolean.class))) throw new ResponseStatusException(HttpStatus.CONFLICT, "Simulator is stopped");
-            db.update("INSERT INTO vehicles (organization_id,id,name,fleet_id) VALUES ('demo',?,?,'dublin') ON CONFLICT DO NOTHING",
-                body.id(), body.label());
-            db.update("INSERT INTO devices VALUES (?,'demo',?) ON CONFLICT DO NOTHING", body.id(), body.id());
-        });
+                SELECT EXISTS (SELECT 1 FROM devices WHERE id=?) OR
+                       EXISTS (SELECT 1 FROM vehicles WHERE organization_id='demo' AND id=?)
+                """, Boolean.class,body.id(),body.id()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"Reserved simulator ID is already in use");
+            }
+            db.update("INSERT INTO vehicles (organization_id,id,name,fleet_id) VALUES ('demo',?,?,'dublin')",
+                body.id(),body.label());
+            db.update("INSERT INTO devices VALUES (?,'demo',?)",body.id(),body.id());
+            db.update("""
+                INSERT INTO simulator_slots (device_id) VALUES (?)
+                ON CONFLICT (device_id) DO UPDATE SET state='ACTIVE' WHERE simulator_slots.state='RETIRED'
+                """,body.id());
+        }
+        var generations=db.queryForList("""
+            SELECT s.generation::text AS generation,s.accept_legacy AS legacy FROM simulator_slots s JOIN devices d ON d.id=s.device_id
+            WHERE s.device_id=? AND s.state='ACTIVE' AND d.organization_id='demo' AND d.vehicle_id=s.device_id
+            """,body.id());
+        if (generations.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Simulator association changed");
+        return generations.getFirst();
+    }
+
+    @GetMapping("/simulation-cleanup")
+    List<Map<String,Object>> pendingCleanup(@RequestHeader("X-Fleet-Key") String key) {
+        authenticate(key);
+        return db.queryForList("""
+            SELECT device_id AS id,generation::text AS generation,retiring_generation::text AS retiring_generation,retiring_legacy
+            FROM simulator_slots WHERE state='PENDING' ORDER BY device_id
+            """);
+    }
+
+    record CleanupAck(String generation) {}
+
+    @PostMapping("/simulation-cleanup/{id}/complete")
+    void finishCleanup(@RequestHeader("X-Fleet-Key") String key, @PathVariable String id, @RequestBody CleanupAck ack) {
+        authenticate(key);
+        if (db.update("""
+            UPDATE simulator_slots SET state='RETIRED'
+            WHERE device_id=? AND state IN ('PENDING','RETIRED') AND generation::text=?
+            """,id,ack.generation())==0) throw new ResponseStatusException(HttpStatus.CONFLICT,"Cleanup generation changed");
     }
 
     @GetMapping(value="/simulation", produces="application/json")
@@ -87,11 +133,13 @@ class Telemetry {
     }
 
     @PostMapping("/traccar")
+    @org.springframework.transaction.annotation.Transactional
     void forward(@RequestHeader("X-Fleet-Key") String key, @RequestBody JsonNode body) {
         authenticate(key);
         String device = body.path("device").path("uniqueId").asText();
         JsonNode position = body.path("position");
         String event = position.path("attributes").path("fleetEventId").asText();
+        if (!SimulationCleanup.accepts(db,device,position.path("attributes").path("fleetSimulatorGeneration").asText())) return;
         if (event.isBlank() || event.length() > 100 || !position.path("valid").asBoolean()) return;
         double latitude = position.path("latitude").asDouble(Double.NaN);
         double longitude = position.path("longitude").asDouble(Double.NaN);
@@ -113,8 +161,10 @@ class Telemetry {
     }
 
     @PostMapping("/signal")
+    @org.springframework.transaction.annotation.Transactional
     void signal(@RequestHeader("X-Fleet-Key") String key, @RequestBody Event event) {
         authenticate(key);
+        if (!SimulationCleanup.accepts(db,event.deviceId(),event.generation())) return;
         if (!List.of("VALID", "DEGRADED", "LOST", "UNKNOWN").contains(event.gpsStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -124,11 +174,13 @@ class Telemetry {
             """, event.eventId(), OffsetDateTime.parse(event.recordedAt()), event.gpsStatus(), event.deviceId());
     }
 
-    record Heartbeat(String deviceId, boolean synced) {}
+    record Heartbeat(String deviceId, boolean synced, String generation) {}
 
     @PostMapping("/heartbeat")
+    @org.springframework.transaction.annotation.Transactional
     void heartbeat(@RequestHeader("X-Fleet-Key") String key, @RequestBody Heartbeat body) {
         authenticate(key);
+        if (!SimulationCleanup.accepts(db,body.deviceId(),body.generation())) return;
         db.update("""
             INSERT INTO device_heartbeat SELECT id,?,now() FROM devices WHERE id=? AND organization_id='demo'
             ON CONFLICT(device_id) DO UPDATE SET synced=excluded.synced,received_at=excluded.received_at
@@ -181,6 +233,10 @@ class Telemetry {
 
     private void process(String device, String event) {
         tx.executeWithoutResult(status -> {
+            // The simulator slot lock prevents this inbox drain from racing a purge.
+            if (device.matches("sim-[0-9]{3}")) db.queryForList("""
+                SELECT state FROM simulator_slots WHERE device_id=? FOR SHARE
+                """,String.class,device);
             db.update("""
                 INSERT INTO gps_positions
                 SELECT device_id,event_id,COALESCE((payload->'attributes'->>'fleetSequence')::numeric::bigint,0),

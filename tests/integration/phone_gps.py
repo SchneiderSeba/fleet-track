@@ -123,8 +123,13 @@ def test_phone_gps():
         expect_status(404, arrival, {}, external_driver)
     api(start, {"browser": str(browser)}, token)
     api(start, {"browser": str(browser)}, token)
-    overlapping = api("/admin/trips", plan, admin_token)["id"]
-    expect_status(409, f"/phone/trips/{overlapping}/start", {"browser": str(browser)}, token)
+    # Dispatch rejects overlap at planning time. An adjacent trip can be planned,
+    # but still cannot start while the driver and vehicle are active on this one.
+    expect_status(409, "/admin/trips", plan, admin_token)
+    adjacent = api("/admin/trips", {**plan, "plannedStart": plan["plannedArrival"],
+                   "plannedArrival": (now + dt.timedelta(minutes=55)).isoformat()}, admin_token)["id"]
+    expect_status(409, f"/phone/trips/{adjacent}/start", {"browser": str(browser)}, token)
+    api(f"/admin/trips/{adjacent}/cancel", {"version": 0}, admin_token)
     expect_status(404, arrival, {}, other)
     phone_history = f"/phone/trips/{trip}/history"
     admin_history = f"/admin/trips/{trip}/history"

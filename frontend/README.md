@@ -94,3 +94,11 @@ En **Simulation → Simulated vehicles and routes** se puede eliminar un vehícu
 ### Paradas de un viaje
 
 En **Trips**, selecciona un viaje programado y abre **Edit located stops**. Agrega paradas con nombre, latitud y longitud y reordénalas con **Move up** o **Move down**. El itinerario de texto libre queda como **Stop notes**. En **My trips**, el conductor puede usar **Confirm visit** aunque no tenga un GPS válido, o **Skip stop** e indicar el motivo. **GPS nearby · Not confirmed** no cuenta como visita. **Route-based ETA to destination** sólo aparece mientras la evidencia vigente permite estimar la llegada al destino; al vencer sigue visible **Schedule-based estimate**, incluso si el cliente no consigue actualizar la consulta.
+
+### Tarjetas de Administración
+
+Fleets, Vehicles, Devices y Users se muestran en una grilla adaptable. Cada tarjeta
+mantiene las acciones correspondientes y ofrece una foto opcional; usá **Add photo**
+o **Change photo** para cargar un JPEG/PNG de hasta 2 MiB, reemplazarlo o quitarlo.
+La foto se puede añadir después de crear el registro; cambiarla no modifica sus
+asignaciones, incluido el enlace automático de Driver GPS.

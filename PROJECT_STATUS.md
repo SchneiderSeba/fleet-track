@@ -112,3 +112,7 @@ Agregada en Simulation. Las rutas sintéticas se pueden eliminar sin borrar viaj
 ### Punto 9: paradas confirmadas y ETA
 
 V14 añade paradas con ubicación y orden, confirmación por el conductor u omisión con motivo, y una sugerencia de proximidad que nunca resuelve una parada. Trips y My trips distinguen el ETA de ruta de la estimación de horario, con caducidad explícita. Verificado en PostgreSQL/PostGIS con GPS sintético, inicio planificado, límites de acceso entre organizaciones, cambios concurrentes mediante versión y caducidad. No mide precisión del ETA en campo.
+
+### Tarjetas de Administración con fotos
+
+Fleets, Vehicles, Devices y Users usan tarjetas adaptables y conservan sus acciones y vínculos. V15 añade fotos opcionales JPEG/PNG, normalizadas a JPEG sin metadatos y accesibles únicamente por ADMIN de la organización. Se verificaron carga, reemplazo y retiro en PostgreSQL, permisos y formatos, y la interacción de los cuatro apartados en Chromium.

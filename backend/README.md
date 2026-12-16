@@ -86,3 +86,12 @@ La limpieza elimina del backend las posiciones, señales, latidos, cola de entra
 - `PUT /api/admin/trips/{id}/stops`: reemplaza el plan de hasta 25 paradas con nombre y coordenadas, únicamente antes de la salida y con `dispatch_version` vigente. Las notas libres existentes se conservan.
 - `POST /api/phone/trips/{id}/stops/{ordinal}`: el conductor confirma `VISITED` o registra `SKIPPED` con motivo mientras el viaje está activo. GPS dentro de 75 m sólo sugiere proximidad. La app muestra como próxima la primera parada pendiente.
 - El ETA de destino proyecta las dos posiciones GPS más recientes sobre la línea planificada abierta y simple y extrapola el progreso observado. Se abstiene sin avance suficiente, con observaciones fuera del corredor, velocidad inconsistente o una última observación de 30 segundos o más. No estima tráfico, tiempo de estancia ni desvíos; si no hay evidencia suficiente la vista conserva la estimación de horario, marcada como tal.
+
+### Fotos de Administración
+
+Los cuatro recursos administrativos admiten `GET`, `PUT` multipart (campo `photo`) y
+`DELETE` en `/api/admin/{fleets|vehicles|devices|users}/{id}/photo`. Solo un ADMIN de
+la misma organización puede operar sobre la foto. La lista devuelve una revisión,
+no los bytes. Se aceptan JPEG/PNG de hasta 2 MiB, 4096 px por lado y 12 megapíxeles.
+El servidor decodifica y vuelve a codificar como JPEG de hasta 768 px por lado,
+sin copiar metadatos. La descarga autenticada se sirve sin caché.

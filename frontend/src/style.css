@@ -381,3 +381,18 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
   padding:10px 15px;border-bottom:1px solid var(--border);overflow-wrap:anywhere; }
 .simulation-cleanup-list li div { display:grid;gap:3px; }
 .simulation-cleanup-list li span { color:var(--muted);font-size:.8rem; }
+
+.admin-card-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));
+  gap:16px; padding:0 clamp(12px,2.4vw,24px) 24px; }
+.admin-card-grid:empty { display:none; }
+.admin-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--border);
+  background:var(--field); border-radius:12px; }
+.admin-card:focus-within { border-color:var(--accent); }
+.admin-card-media { height:126px; display:grid; place-items:center; overflow:hidden; border-radius:11px 11px 0 0;
+  background:linear-gradient(130deg,var(--accent-tint),var(--raised)); color:var(--accent); }
+.admin-card-media img { display:block; width:100%; height:100%; min-height:0; object-fit:cover; }
+.admin-card-media .icon { width:32px; height:32px; }
+.admin-card-body { display:grid; gap:5px; padding:14px; color:var(--muted); font-size:.84rem; overflow-wrap:anywhere; }
+.admin-card-body h3 { margin:0; color:var(--text); font-size:1rem; }
+.admin-card-body .status { justify-self:start; }
+.admin-card-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:auto; padding:10px 14px 14px; }

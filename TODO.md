@@ -26,5 +26,5 @@
 - Punto 6 implementado y verificado con pruebas automatizadas: cola persistente, recarga offline, reintentos y estados separados. Falta la [prueba de cierre en un teléfono físico](tests/README.md#recuperación-móvil).
 - Punto 7 completado: tablero filtrable, edición y cancelación de pendientes, validación concurrente de recursos y [auditoría de despacho](backend/README.md#despacho-de-viajes).
 - Punto 10 completado: [reproductor de rutas](README.md#reproducir-rutas), abstención explicada, estimaciones reemplazadas consultables y [evaluación sintética](reconstruction-service/README.md#evaluación-reproducible).
-- Punto 9 completado: paradas ordenadas, visitas u omisiones confirmadas por el conductor, proximidad GPS separada y [ETA con caducidad](frontend/README.md#paradas-confirmadas-y-eta).
+- Punto 9 completado: paradas ordenadas, visitas u omisiones confirmadas por el conductor, proximidad GPS separada y [ETA con caducidad](frontend/README.md#paradas-de-un-viaje).
 - Punto 8 pendiente.

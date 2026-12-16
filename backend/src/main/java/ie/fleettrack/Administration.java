@@ -54,7 +54,7 @@ class Administration {
         Resource resource = Resource.parse(type);
         if (resource == Resource.DEVICES) return db.queryForList("""
             SELECT d.id,fleet_device_label(d.id) AS name,v.id AS vehicle_id,v.name AS vehicle_name,
-              l.device_id IS NOT NULL AS automatic_link
+              l.device_id IS NOT NULL AS automatic_link,d.card_photo_revision
             FROM devices d LEFT JOIN phone_vehicle_links l ON l.device_id=d.id AND l.unlinked_at IS NULL
             JOIN vehicles v ON v.organization_id=d.organization_id AND v.id=coalesce(l.vehicle_id,d.vehicle_id)
             WHERE d.organization_id=? ORDER BY name,d.id
@@ -69,7 +69,7 @@ class Administration {
             case DEVICES -> "id,vehicle_id";
             case FLEETS -> "id,name";
         };
-        return db.queryForList("SELECT " + columns + " FROM " + resource.table() +
+        return db.queryForList("SELECT " + columns + ",card_photo_revision FROM " + resource.table() +
             " WHERE organization_id=? ORDER BY id", jwt.getClaimAsString("org"));
     }
 

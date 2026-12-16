@@ -74,7 +74,7 @@ class Auth {
         if (body.email() == null || body.password() == null || body.password().length() > 72) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
-        var users = db.queryForList("SELECT * FROM users WHERE lower(email) = lower(?)", body.email());
+        var users = db.queryForList("SELECT id,organization_id,email,password_hash,enabled,role FROM users WHERE lower(email) = lower(?)", body.email());
         var user = users.isEmpty() ? Map.<String, Object>of() : users.getFirst();
         boolean valid = passwords.matches(body.password(), (String) user.getOrDefault("password_hash", fakeHash));
         if (!valid || !Boolean.TRUE.equals(user.get("enabled"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);

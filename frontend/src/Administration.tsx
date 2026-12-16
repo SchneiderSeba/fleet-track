@@ -1,10 +1,10 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import { Icon } from "./Icon";
+import { AdminPhoto } from "./AdminPhoto";
 import { FleetRecordAdmin } from "./FleetRecords";
 
-type Asset = { id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
+type Asset = { card_photo_revision?: string; id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
   legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; enabled?: boolean };
 const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
@@ -13,6 +13,7 @@ type Tab = typeof tabs[number];
 export function Administration({token}: {token: string}) {
   const [tab, setTab] = useState<Tab>("fleets");
   const [recordTarget, setRecordTarget] = useState<Asset>();
+  const [photoTarget,setPhotoTarget] = useState<Asset>();
   const [editing, setEditing] = useState<Asset>();
   const [formOpen, setFormOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -23,7 +24,26 @@ export function Administration({token}: {token: string}) {
   const drivers = useQuery({queryKey: ["admin", "drivers"], queryFn: () => api<Asset[]>("/admin/drivers", token), enabled: formOpen && tab === "vehicles"});
   const vehicles = useQuery({queryKey: ["admin", "vehicles"], queryFn: () => api<Asset[]>("/admin/vehicles", token), enabled: formOpen && tab === "devices"});
 
-  function show(item?: Asset) { setRecordTarget(undefined); setEditing(item); setFormOpen(true); setMessage(""); }
+  function photoPath(item: Asset) { return `/admin/${tab}/${encodeURIComponent(String(item.id))}/photo`; }
+  async function savePhoto(item: Asset, file?: File) {
+    if (busy) return;
+    if (file && (!["image/jpeg","image/png"].includes(file.type) || file.size > 2 * 1024 * 1024)) {
+      setMessage("Choose a JPEG or PNG up to 2 MB.");
+      return;
+    }
+    const body = new FormData();
+    if (file) body.set("photo",file);
+    setBusy(true); setMessage("");
+    try {
+      await api(photoPath(item), token, file ? {method:"PUT",body} : {method:"DELETE"});
+      await client.invalidateQueries({queryKey:["admin",tab]});
+      setPhotoTarget(undefined);
+      setMessage(file ? "Photo saved." : "Photo removed.");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  function show(item?: Asset) { setPhotoTarget(undefined); setRecordTarget(undefined); setEditing(item); setFormOpen(true); setMessage(""); }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,10 +78,10 @@ export function Administration({token}: {token: string}) {
   }
 
   return <section className="panel">
-    <div className="panel-head wrap"><h2>{labels[tab]}</h2><button className="primary" onClick={() => show()}>Add</button></div>
+    <div className="panel-head wrap"><h2>{labels[tab]}</h2><button className="primary" disabled={busy} onClick={() => show()}>Add</button></div>
     <div className="legend" aria-label="Administration resources">{tabs.map(item =>
-      <button key={item} className={tab === item ? "primary" : "secondary"} onClick={() => {
-        setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
+      <button key={item} className={tab === item ? "primary" : "secondary"} aria-pressed={tab === item} disabled={busy} onClick={() => {
+        setPhotoTarget(undefined); setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
       }}>{labels[item]}</button>)}</div>
     {formOpen && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
       {tab !== "users" && !editing && <label>Identifier<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" /></label>}
@@ -99,28 +119,54 @@ export function Administration({token}: {token: string}) {
     {message && <p className="empty" role="status">{message}</p>}
     {list.isError && <p className="empty error">{list.error.message}</p>}
     {!list.data?.length && !list.isError && <p className="empty">{list.isPending ? "Loading…" : "No records yet."}</p>}
-    {list.data?.map(item => tab === "devices" ? <div key={item.id} className="device-row">
-      <span className="vehicle-icon"><Icon name="signal" /></span>
-      <div className="device-details"><strong>{item.name || item.id}</strong>
-        <span>{item.vehicle_id !== item.id ? item.vehicle_name || item.vehicle_id : "Standalone device"}
-          {item.automatic_link && " · Linked from Driver GPS"}</span>
-        {item.name !== item.id && <details><summary>Device ID</summary><code>{item.id}</code></details>}
+    {photoTarget && <form className="settings" onSubmit={event => {
+      event.preventDefault();
+      const photo = new FormData(event.currentTarget).get("photo");
+      if (photo instanceof File && photo.size) void savePhoto(photoTarget,photo);
+    }}>
+      <label>Photo for {photoTarget.name || photoTarget.email || photoTarget.id}
+        <input type="file" name="photo" accept="image/jpeg,image/png" required />
+        <small>JPEG or PNG · up to 2 MB</small>
+      </label>
+      <div className="form-buttons">
+        <button className="primary" disabled={busy}>Save photo</button>
+        {photoTarget.card_photo_revision && <button type="button" className="secondary" disabled={busy}
+          onClick={() => void savePhoto(photoTarget)}>Remove photo</button>}
+        <button type="button" className="secondary" disabled={busy} onClick={() => setPhotoTarget(undefined)}>Cancel</button>
       </div>
-      <div className="device-actions">
-        <button className="secondary" onClick={() => show(item)} disabled={item.automatic_link}
-          title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
-        <button className="secondary" onClick={() => void remove(item)} disabled={item.automatic_link}>Delete</button>
-      </div>
-    </div> : <div key={item.id} className="attempt">
-      <strong>{item.name || item.email || item.id}</strong><span>{item.role || item.vehicle_id || item.fleet_id || ""}</span>
-      {tab === "users" && item.name && <span>{item.email}</span>}
-      {tab === "vehicles" && item.registration && <span>{item.registration}</span>}
-      {(tab === "vehicles" || (tab === "users" && item.role === "DRIVER")) &&
-        <button className="secondary" onClick={() => {setFormOpen(false); setRecordTarget(item); setMessage("");}}>
-          {tab === "users" ? "Employee profile" : "Permits & documents"}
-        </button>}
-      {item.enabled === false && <span className="status offline">Disabled</span>}
-      <button className="secondary" onClick={() => show(item)}>Edit</button><button className="secondary" onClick={() => void remove(item)}>Delete</button>
-    </div>)}
+    </form>}
+    <div className="admin-card-grid">{list.data?.map(item => {
+      const title = item.name || item.email || item.id;
+      const subtitle = tab === "devices"
+        ? (item.vehicle_id !== item.id ? item.vehicle_name || item.vehicle_id : "Standalone device")
+        : tab === "vehicles" ? ([item.make,item.model].filter(Boolean).join(" ") || item.fleet_id || "No fleet assigned")
+        : tab === "users" ? (item.role === "ADMIN" ? "Administrator" : "Driver") : "Fleet";
+      return <article className="admin-card" key={item.id}>
+        <AdminPhoto path={photoPath(item)} revision={item.card_photo_revision} token={token}
+          icon={{fleets:"layers",vehicles:"truck",devices:"signal",users:"settings"}[tab] as "layers"|"truck"|"signal"|"settings"} />
+        <div className="admin-card-body">
+          <h3>{title}</h3>
+          <span>{subtitle}</span>
+          {item.automatic_link && <span>Linked from Driver GPS</span>}
+          {tab === "users" && item.name && <span>{item.email}</span>}
+          {tab === "vehicles" && item.registration && <span>{item.registration}</span>}
+          {tab === "devices" && item.name !== item.id &&
+            <details><summary>Device ID</summary><code>{item.id}</code></details>}
+          {item.enabled === false && <span className="status offline">Disabled</span>}
+        </div>
+        <div className="admin-card-actions">
+          <button type="button" className="secondary" disabled={busy || item.automatic_link} onClick={() => show(item)}
+            title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setFormOpen(false); setRecordTarget(undefined); setMessage(""); setPhotoTarget(item);
+          }}>{item.card_photo_revision ? "Change photo" : "Add photo"}</button>
+          {(tab === "vehicles" || (tab === "users" && item.role === "DRIVER")) &&
+            <button type="button" className="secondary" disabled={busy} onClick={() => {
+              setFormOpen(false); setPhotoTarget(undefined); setRecordTarget(item); setMessage("");
+            }}>{tab === "users" ? "Employee profile" : "Permits & documents"}</button>}
+          <button type="button" className="secondary" disabled={busy || item.automatic_link} onClick={() => void remove(item)}>Delete</button>
+        </div>
+      </article>;
+    })}</div>
   </section>;
 }

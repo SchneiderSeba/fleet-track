@@ -28,3 +28,9 @@ V13 agrega `simulator_slots`: registro de origen, generación y estado de retiro
 ### V14: paradas de viajes
 
 `trip_stops` guarda hasta 25 ubicaciones ordenadas por viaje y registra de forma separada la resolución, su hora y el motivo obligatorio de omisión. Las notas JSON anteriores no se convierten en paradas con coordenadas inventadas. La estimación en ruta es calculada al consultar y no altera la telemetría.
+
+### V15: fotos de Administración
+
+La migración V15 añade una foto opcional normalizada y un identificador de revisión
+a cada flota, vehículo, dispositivo y usuario existente. Ambos campos son nulos
+para registros sin foto. Borrar el recurso elimina su foto en la misma operación.

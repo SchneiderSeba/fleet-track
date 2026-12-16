@@ -67,3 +67,11 @@ Para verificar la baja y el aislamiento, en un entorno descartable y con el work
 ### Paradas y ETA (base desechable)
 
 Sobre un backend local y una base vacía recién migrada (V14), con `PGHOST`, `PGPORT`, `PGUSER` y `PGDATABASE` apuntando sólo a esa base, carga `psql -v ON_ERROR_STOP=1 -f tests/integration/trip_stops.sql` y ejecuta `python3 tests/integration/trip_stops.py` con `FLEET_TEST_URL` configurado. Para comprobar organizaciones separadas, carga primero `tests/integration/trip_organizations.sql` y usa `FLEET_TEST_CROSS_ORG=1`. No usar datos de producción.
+
+### Fotos de Administración
+
+Para verificar fotos de Administración, ejecutá `tests/integration/admin_photos.py`
+con `FLEET_TEST_URL` apuntando a un backend de pruebas desechable y cargá antes
+`tests/integration/trip_organizations.sql`. Usa registros de demo y comprueba
+creación, reemplazo, retiro, formato, tamaño y separación de roles/organizaciones.
+No ejecutar en producción.

@@ -7,9 +7,9 @@ SELECT scenario.id::uuid,'demo','stops-fixture',u.id,'stops-fixture','Start','Fi
     now()-interval '10 minutes',now()+interval '10 minutes',
     CASE WHEN scenario.active THEN now()-interval '10 minutes' END,'CAR',
     ST_GeomFromText('LINESTRING(-6.27 53.35,-6.25 53.35)',4326)
-FROM users u CROSS JOIN (VALUES ('ab765063-ff37-4821-8f72-2e29580bb2bf',true),
-    ('ab765063-ff37-4821-8f72-2e29580bb2be',false)) scenario(id,active)
+FROM users u CROSS JOIN (VALUES ('6acdd496-ac68-4962-9fd2-815bc9036b18',true),
+    ('6acdd496-ac68-4962-9fd2-815bc9036b19',false)) scenario(id,active)
 WHERE organization_id='demo' AND email='driver@fleettrack.local';
 INSERT INTO trip_stops(trip_id,ordinal,name,latitude,longitude) VALUES
-    ('ab765063-ff37-4821-8f72-2e29580bb2bf',1,'Near the vehicle',53.35,-6.2688),
-    ('ab765063-ff37-4821-8f72-2e29580bb2bf',2,'Second stop',53.35,-6.26);
+    ('6acdd496-ac68-4962-9fd2-815bc9036b18',1,'Near the vehicle',53.35,-6.2688),
+    ('6acdd496-ac68-4962-9fd2-815bc9036b18',2,'Second stop',53.35,-6.26);

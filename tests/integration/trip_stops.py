@@ -3,8 +3,8 @@ import os
 import subprocess
 from phone_gps import api, expect_status, EMAIL, PASSWORD, DRIVER_EMAIL, DRIVER_PASSWORD
 
-ACTIVE = "ab765063-ff37-4821-8f72-2e29580bb2bf"
-SCHEDULED = "ab765063-ff37-4821-8f72-2e29580bb2be"
+ACTIVE = "6acdd496-ac68-4962-9fd2-815bc9036b18"
+SCHEDULED = "6acdd496-ac68-4962-9fd2-815bc9036b19"
 
 
 def sql(statement):

@@ -90,3 +90,7 @@ La interpolación sobre una trayectoria aceptada se distingue visualmente como e
 Live fleet y Trip history dibujan las muestras simuladas consecutivas usando los vértices de calle, sin simplificar las esquinas. Los registros anteriores sin geometría se ven como puntos o estimaciones etiquetadas, nunca conectados por atajos. El replay distingue el GPS registrado, el avance simulado y la geometría estimada; si no hay una posición fiable conserva un marcador gris en la última posición registrada, con su hora.
 
 En **Simulation → Simulated vehicles and routes** se puede eliminar un vehículo o todos los generados por el simulador. Se requiere confirmación explícita. Los registros protegidos se mantienen y explican por qué; el estado pendiente indica que falta confirmar la limpieza de los datos del simulador y Traccar. **Start** queda inhabilitado hasta que termine.
+
+### Paradas de un viaje
+
+En **Trips**, selecciona un viaje programado y abre **Edit located stops**. Agrega paradas con nombre, latitud y longitud y reordénalas con **Move up** o **Move down**. El itinerario de texto libre queda como **Stop notes**. En **My trips**, el conductor puede usar **Confirm visit** aunque no tenga un GPS válido, o **Skip stop** e indicar el motivo. **GPS nearby · Not confirmed** no cuenta como visita. **Route-based ETA to destination** sólo aparece mientras la evidencia vigente permite estimar la llegada al destino; al vencer sigue visible **Schedule-based estimate**, incluso si el cliente no consigue actualizar la consulta.

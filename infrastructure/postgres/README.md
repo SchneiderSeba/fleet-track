@@ -24,3 +24,7 @@ La migración V11 añade un índice de ventana por dispositivo en `reconstructio
 `phone_vehicle_links` guarda la asignación automática por organización y por intervalo de captura. Los índices parciales permiten un solo vínculo activo por teléfono y por vehículo; la aplicación serializa los cambios de asignación. `vehicle_device_periods` combina esos intervalos con el vehículo original de cada dispositivo, restando los intervalos vinculados de su historial independiente. La migración no mueve posiciones existentes ni sobrescribe asignaciones manuales de `devices`.
 
 V13 agrega `simulator_slots`: registro de origen, generación y estado de retiro del dispositivo simulado. No borra datos al migrar; conserva los identificadores retirados para descartar reenvíos viejos y mantener solicitudes de limpieza pendientes entre reinicios.
+
+### V14: paradas de viajes
+
+`trip_stops` guarda hasta 25 ubicaciones ordenadas por viaje y registra de forma separada la resolución, su hora y el motivo obligatorio de omisión. Las notas JSON anteriores no se convierten en paradas con coordenadas inventadas. La estimación en ruta es calculada al consultar y no altera la telemetría.

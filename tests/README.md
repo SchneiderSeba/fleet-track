@@ -63,3 +63,7 @@ La integración valida un hueco ambiguo sin geometría, inyecta una lectura fict
 El fixture `simulation_road_trace.sql` y la prueba `simulation_road_trace.py` comprueban que el historial devuelve el trazo vial de una muestra sintética pasada por la bandeja de telemetría y conserva las lecturas anteriores sin esa geometría.
 
 Para verificar la baja y el aislamiento, en un entorno descartable y con el worker del simulador detenido, ejecutar `FLEET_TEST_SIMULATION_CLEANUP=1 python3 tests/integration/simulation_cleanup.py`. Usa las URLs internas y credenciales de los demás tests de integración. Comprueba rutas borradas y protegidas, baja individual y total, rechazo por organización, confirmación y descarte de una muestra atrasada al recrear un ID. `python3 -m unittest discover -s simulator -p 'test_*.py'` también comprueba la limpieza selectiva de SQLite y Traccar simulado.
+
+### Paradas y ETA (base desechable)
+
+Sobre un backend local y una base vacía recién migrada (V14), con `PGHOST`, `PGPORT`, `PGUSER` y `PGDATABASE` apuntando sólo a esa base, carga `psql -v ON_ERROR_STOP=1 -f tests/integration/trip_stops.sql` y ejecuta `python3 tests/integration/trip_stops.py` con `FLEET_TEST_URL` configurado. Para comprobar organizaciones separadas, carga primero `tests/integration/trip_organizations.sql` y usa `FLEET_TEST_CROSS_ORG=1`. No usar datos de producción.

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
 import { useMapColors } from "./Theme";
+import { TripStops } from "./TripStops";
 import { TripHistoryPanel } from "./TripHistory";
 
 type Assignment = {
@@ -55,13 +56,12 @@ function TripDetails({ trip }: { trip: Assignment }) {
   return <div className="trip-details">
     <strong>{trip.origin} → {trip.destination}</strong>
     <span>{trip.vehicleName} · {status(trip)}</span>
-    {trip.stops.length > 0 && <div>Stops<ol>{trip.stops.map((stop, index) => <li key={index}>{stop}</li>)}</ol></div>}
+    {trip.stops.length > 0 && <div>Stop notes<ol>{trip.stops.map((stop, index) => <li key={index}>{stop}</li>)}</ol></div>}
     {trip.instructions && <p className="trip-instructions">{trip.instructions}</p>}
     <dl>
       <dt>Planned departure</dt><dd>{date(trip.plannedStart)}</dd>
       <dt>Planned arrival</dt><dd>{date(trip.plannedArrival)}</dd>
       {trip.startedAt && <><dt>Actual departure</dt><dd>{date(trip.startedAt)}</dd></>}
-      {!trip.cancelledAt && <><dt>Schedule-based estimate</dt><dd>{date(trip.estimatedArrival)}</dd></>}
       {trip.cancelledAt && <><dt>Cancelled at</dt><dd>{date(trip.cancelledAt)}</dd></>}
       {trip.arrivedAt && <><dt>Actual arrival</dt><dd>{date(trip.arrivedAt)}</dd></>}
     </dl>
@@ -267,7 +267,7 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
         <label>Destination<input name="destination" required maxLength={250} defaultValue={initial?.destination} /></label>
         <label>Planned departure<input type="datetime-local" name="plannedStart" required defaultValue={localDateTime(initial?.plannedStart)} /></label>
         <label>Planned arrival<input type="datetime-local" name="plannedArrival" required defaultValue={localDateTime(initial?.plannedArrival)} /></label>
-        <label>Stops (one per line)<textarea name="stops" rows={3} maxLength={6274} defaultValue={initial?.stops.join("\n")} /></label>
+        <label>Stop notes (one per line)<textarea name="stops" rows={3} maxLength={6274} defaultValue={initial?.stops.join("\n")} /></label>
         <label>Instructions<textarea name="instructions" rows={3} maxLength={4000} defaultValue={initial?.instructions} /></label>
         <label>Vehicle road profile<select name="vehicleProfile" required={!editing} defaultValue={initial?.vehicleProfile ?? ""}>
           <option value="">{editing ? "Unspecified" : "Choose profile"}</option>
@@ -293,6 +293,10 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
       {!selected && <p className="empty">Choose a trip on the dispatch board to track it.</p>}
       {selected && <div className="trip-summary">
         <TripDetails trip={selected.assignment} /><p>Driver · {selected.driverEmail}</p>
+        <TripStops key={selected.assignment.id} id={selected.assignment.id} token={token}
+          active={status(selected.assignment)==="In progress"}
+          schedule={selected.assignment.cancelledAt || selected.assignment.arrivedAt ? null : selected.assignment.estimatedArrival}
+          version={canEdit && !editing ? selected.version : undefined} onSaved={()=>refresh(selected.assignment.id)} />
         {canEdit && !editing && <div className="form-buttons">
           <button type="button" className="secondary" disabled={saving} onClick={() => void beginEdit()}>Edit, reschedule or reassign</button>
           <button type="button" className="secondary" disabled={saving} onClick={() =>
@@ -368,6 +372,8 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
         {assignments.data.map(item => <option key={item.id} value={item.id}>{item.origin} → {item.destination} · {date(item.plannedStart)} · {status(item)}</option>)}
       </select>}
       <TripDetails trip={trip} />
+      <TripStops key={trip.id} id={trip.id} token={token} driver active={status(trip)==="In progress"}
+        schedule={trip.cancelledAt || trip.arrivedAt ? null : trip.estimatedArrival} />
       {!trip.startedAt && !trip.cancelledAt && <button className="secondary" disabled={saving || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
       {trip.startedAt && !trip.arrivedAt && <button className="secondary" disabled={saving} onClick={() => void update(trip.id, "arrive")}>Mark arrival</button>}
       {trip.startedAt && !trip.arrivedAt && <p>Keep GPS sharing active during this trip.</p>}

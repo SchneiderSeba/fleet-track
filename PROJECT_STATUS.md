@@ -70,7 +70,7 @@ Estado · Implementación inicial y pruebas de integración
 | 2. Seguimiento en vivo | Ingesta, geolocalización móvil y mapa inicial. Validación en curso |
 | 3. Resiliencia y detección de huecos | Cola persistente, confirmaciones, estados y detector inicial. Pendiente completar reconciliación histórica |
 | 4. Reconstrucción de rutas | Grafo de Dublín y HMM inicial. Evaluación sintética disponible; pendientes mediciones de campo y validación de restricciones de giro |
-| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes centro de alertas y paradas confirmadas |
+| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendiente centro de alertas |
 | 6. Validación y entrega | Pendientes matriz completa, rendimiento y prueba con un móvil físico |
 
 ## Validaciones y decisiones abiertas
@@ -108,3 +108,7 @@ Verificado con 100 semillas viales de Dublín, pruebas de cola y del timeline, C
 ### Limpieza de simulación individual o masiva
 
 Agregada en Simulation. Las rutas sintéticas se pueden eliminar sin borrar viajes planificados, GPS real ni vehículos con dependencias. V13 conserva las solicitudes y bloquea reenvíos de generaciones anteriores. Verificado en PostgreSQL/PostGIS, con los tests del worker para SQLite y con Chromium para confirmación, protección y estado pendiente. No se aplicó ningún borrado a producción.
+
+### Punto 9: paradas confirmadas y ETA
+
+V14 añade paradas con ubicación y orden, confirmación por el conductor u omisión con motivo, y una sugerencia de proximidad que nunca resuelve una parada. Trips y My trips distinguen el ETA de ruta de la estimación de horario, con caducidad explícita. Verificado en PostgreSQL/PostGIS con GPS sintético, inicio planificado, límites de acceso entre organizaciones, cambios concurrentes mediante versión y caducidad. No mide precisión del ETA en campo.

@@ -44,6 +44,18 @@ En **Driver GPS**, la conexión y el estado GPS van en tarjetas separadas. Los c
 
 Prueba la preferencia y el contraste de los controles principales con `npm run test:theme`. Para revisar la interfaz completa, alterna ambos temas en **Live fleet**, **Trip history**, **Reconstruction**, **Simulation**, **Administration**, **Trips**, **Work hours** y **Driver GPS**, y comprueba la selección tras recargar.
 
+## Diseño compacto de la rama ui
+
+La variante toma de la referencia visual la navegación lateral con cabecera baja, las tarjetas de indicadores unidas por divisores, las filas compactas, los formularios seccionados y las tramas del gráfico. La referencia usa variables de color sin definiciones adjuntas; FleetTrack emplea su propia paleta de grafito y acentos violeta en claro y oscuro, sin importar código de Supabase, dependencias de interfaz ni datos del proyecto de referencia.
+
+- **Live fleet** muestra cuatro indicadores: total, online, offline y alertas GPS. Los filtros siguen aplicándose al listado y al mapa, no a los totales. No se pierde el mapa ni el acceso al historial. El encuadre automático cambia de inmediato para no dejar animaciones pendientes si se cambia de sección durante el ajuste.
+- En pantallas de hasta 768 px, **Open navigation** abre un menú lateral. **Escape**, seleccionar una sección o pulsar **Close navigation** lo cierra y devuelve el foco al botón; al ampliar a escritorio vuelve la barra lateral fija. El tema también se puede cambiar desde la cabecera móvil.
+- **Reconstruction** conserva la misma ventana de intentos recientes. Las barras tienen tramas por estado y los conteos figuran también como texto.
+- **Trips → Cancel trip** abre una confirmación modal, con foco inicial en **Keep trip**. Cerrar el diálogo no cancela el viaje; **Confirm cancellation** conserva el control de versión y la auditoría existentes.
+- **Driver GPS** y el inicio de sesión comparten el nuevo estilo; los botones de captura mantienen su tamaño táctil. El modo elegido se conserva en el navegador. No cambian los servicios, las rutas de API, los permisos ni la cola GPS.
+
+Para probar la interfaz con datos demo, seguí la [previsualización local](../README.md#previsualizar-el-diseño-de-la-rama-ui).
+
 ## Horas de trabajo
 
 WorkHours.tsx muestra jornadas, interrupciones y correcciones. Administración accede desde Work hours; el conductor desde My work hours. Driver GPS abre una nueva jornada con conexión y conserva su identificador y hora de cierre en IndexedDB. Un cierre offline se reenvía con su hora original hasta confirmación. Recargar, cerrar la página o cerrar sesión detiene la captura sin cerrar la jornada; se puede reanudar manualmente, o finalizar una jornada local conocida, desde la misma cuenta en el mismo navegador.

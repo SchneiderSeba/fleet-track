@@ -82,6 +82,19 @@ docker compose ps
 
 Abre [FleetTrack local](http://localhost:3000). Las credenciales locales son `admin@fleettrack.local` con `fleettrack-demo` y `driver@fleettrack.local` con `fleettrack-driver`. Las variables `FLEET_PASSWORD` y `FLEET_DRIVER_PASSWORD` permiten elegir otras contraseñas antes de inicializar la base. El simulador obtiene su primera ruta del [extracto versionado de OpenStreetMap para Dublín](reconstruction-service/MAP_DATA.md).
 
+### Previsualizar el diseño de la rama ui
+
+Desde tu copia de FleetTrack, con Docker Desktop en marcha, creá una carpeta de trabajo separada para no cambiar tu checkout actual de `main`:
+
+```powershell
+git fetch origin
+git worktree add --detach ../FleetTrack-ui origin/ui
+cd ../FleetTrack-ui
+docker compose -p fleettrack-ui up --build -d
+```
+
+Entrá a [FleetTrack local](http://localhost:3000) o [Driver GPS](http://localhost:3000/driver) con las cuentas de demo de arriba. Si el puerto 3000 ya lo ocupa otra copia de FleetTrack, detené primero esa copia. El nombre `fleettrack-ui` separa los contenedores y los volúmenes de la demo. Para detenerla, ejecutá `docker compose -p fleettrack-ui down` en la carpeta de la vista previa. No usa Railway ni modifica producción.
+
 ## Probar el GPS del teléfono
 
 - [Página HTTPS Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver)

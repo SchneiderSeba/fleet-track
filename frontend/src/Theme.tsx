@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 
 export type Theme = "dark" | "light";
 export const THEME_KEY = "fleettrack-theme";
-const THEME_COLOR: Record<Theme,string> = {dark:"#0b1624",light:"#f4f8fa"};
+const THEME_COLOR: Record<Theme,string> = {dark:"#111114",light:"#f8f8fb"};
 
 // Leaflet's canvas renderer needs actual colors rather than CSS custom-property references.
 export const mapColors = {

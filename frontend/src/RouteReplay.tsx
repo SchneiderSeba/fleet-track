@@ -21,7 +21,7 @@ function GeometryFit({ bounds }: { bounds: LatLng[] }) {
   const fitted = useRef(false);
   useEffect(() => {
     if (!bounds.length || fitted.current) return;
-    map.fitBounds(bounds,{padding:[22,22],maxZoom:17});
+    map.fitBounds(bounds,{padding:[22,22],maxZoom:17,animate:false});
     fitted.current = true;
   }, [map,bounds]);
   return null;
@@ -74,7 +74,7 @@ function Cursor({frame, archive}: {frame:ReplayFrame; archive?: ReplacedEstimate
   const historical=useMemo(() => archive?.positions.map(lng),[archive]);
   const latitude=frame.point?.latitude, longitude=frame.point?.longitude;
   useEffect(() => {
-    if (historical?.length) map.fitBounds(historical,{padding:[25,25],maxZoom:16});
+    if (historical?.length) map.fitBounds(historical,{padding:[25,25],maxZoom:16,animate:false});
   },[map,historical]);
   useEffect(() => {
     if (latitude==null || longitude==null) return;

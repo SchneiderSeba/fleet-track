@@ -88,3 +88,9 @@ La implementación usa el reenvío JSON de Traccar para la ingesta en vivo. Post
 ## Próximo hito
 
 Verificar captura y permisos en un teléfono físico, incluidos el inicio y la detención de la lectura.
+
+## Previsualización de la interfaz compacta (rama ui)
+
+- Adaptación de la referencia Triage al frontend de FleetTrack: barra lateral y menú móvil, indicadores agrupados, listas y formularios compactos, tramas de resultados y confirmación de cancelación accesible. Se mantienen los temas claro y oscuro, el mapa, el reproductor y los flujos existentes; no hay cambios de API ni de infraestructura.
+- Compilación TypeScript/Vite y 12 pruebas de tema, GPS offline y reproducción aprobadas. En Chromium con API simulada se verificaron escritorio y móvil (1440, 390 y 320 px), acceso de ambos roles, filtros, historial, tema persistente, navegación por teclado y cancelación con la versión esperada. No se conectó la vista previa a producción.
+- Pendiente de revisión visual del usuario antes de fusionar. Consultá [cómo previsualizar la rama](README.md#previsualizar-el-diseño-de-la-rama-ui).

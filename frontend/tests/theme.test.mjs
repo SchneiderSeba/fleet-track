@@ -23,10 +23,10 @@ test("applying either theme updates the whole document and the browser chrome co
   }};
   paintTheme("light",doc);
   assert.equal(doc.documentElement.dataset.theme,"light");
-  assert.equal(values.get("content"),"#f4f8fa");
+  assert.equal(values.get("content"),"#f8f8fb");
   paintTheme("dark",doc);
   assert.equal(doc.documentElement.dataset.theme,"dark");
-  assert.equal(values.get("content"),"#0b1624");
+  assert.equal(values.get("content"),"#111114");
 });
 
 const readTokens = selector => {

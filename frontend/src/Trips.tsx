@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
@@ -124,6 +124,9 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
   const [editing, setEditing] = useState<(PlanForEdit & { id: string }) | null>(null);
   const [cancelling, setCancelling] = useState<{id: string; version: number} | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const cancelDialog = useRef<HTMLDialogElement>(null);
+  const keepTrip = useRef<HTMLButtonElement>(null);
+  const tripTrackingTitle = useRef<HTMLHeadingElement>(null);
   const selected = trips.data?.find(trip => trip.assignment.id === selectedId);
   const visible = trips.data?.filter(t => onDay(t.assignment, day) &&
     (!driver || String(t.driverUserId) === driver) && (!filter || status(t.assignment) === filter));
@@ -135,6 +138,16 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
   useEffect(() => {
     if (editing) document.querySelector<HTMLElement>("#trip-plan [name=vehicleId]")?.focus();
   }, [editing]);
+
+  useEffect(() => {
+    const dialog = cancelDialog.current;
+    if (cancelling && dialog && !dialog.open) {
+      dialog.showModal();
+      keepTrip.current?.focus();
+    } else if (!cancelling && dialog?.open) {
+      dialog.close();
+    }
+  }, [cancelling]);
 
   function select(id: string) {
     setSelectedId(id); setEditing(null); setCancelling(null); setError(""); setNotice(""); setFormKey(key => key + 1);
@@ -273,30 +286,43 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
       {drivers.data?.length === 0 && <p className="empty">Create a driver account in Administration to assign trips.</p>}
     </section>
     <section className="panel">
-      <div className="panel-head"><h2>Trip tracking</h2></div>
+      <div className="panel-head"><h2 tabIndex={-1} ref={tripTrackingTitle}>Trip tracking</h2></div>
       {error && !formError && <p role="alert" className="error empty">{error}</p>}
       {notice && <p role="status" className="empty">{notice}</p>}
       {trips.isError && <p className="error empty" role="alert">{trips.error.message}</p>}
       {!selected && <p className="empty">Choose a trip on the dispatch board to track it.</p>}
       {selected && <div className="trip-summary">
         <TripDetails trip={selected.assignment} /><p>Driver · {selected.driverEmail}</p>
-        {canEdit && !editing && !cancelling && <div className="form-buttons">
+        {canEdit && !editing && <div className="form-buttons">
           <button type="button" className="secondary" disabled={saving} onClick={() => void beginEdit()}>Edit, reschedule or reassign</button>
           <button type="button" className="secondary" disabled={saving} onClick={() =>
             setCancelling({id: selected.assignment.id, version: selected.version})}>Cancel trip</button>
-        </div>}
-        {cancelling && <div className="dispatch-confirm">
-          <p>Cancel this trip? It will stay in history and the driver won't be able to start it.</p>
-          <div className="form-buttons">
-            <button type="button" className="secondary" disabled={saving} onClick={() => void cancelTrip()}>Confirm cancellation</button>
-            <button type="button" className="secondary" disabled={saving} onClick={() => setCancelling(null)}>Keep trip</button>
-          </div>
         </div>}
         {!canEdit && <p>This trip's dispatch plan is read-only.</p>}
         {selected.lastFix
           ? <p>{selected.assignment.arrivedAt ? "Final GPS fix" : "Last GPS fix"} · {date(selected.lastFix.recordedAt)}</p>
           : <p>No GPS fix recorded for this trip yet.</p>}
       </div>}
+      <dialog ref={cancelDialog} className="dispatch-confirm" role="alertdialog"
+        aria-labelledby="cancel-trip-title" aria-describedby="cancel-trip-description" aria-busy={saving}
+        onCancel={event => {
+          event.preventDefault();
+          if (!saving) setCancelling(null);
+        }}
+        onClose={() => {
+          if (document.activeElement === document.body || (document.activeElement as HTMLButtonElement)?.disabled) {
+            tripTrackingTitle.current?.focus();
+          }
+        }}>
+        <h3 id="cancel-trip-title">Cancel this trip?</h3>
+        <p id="cancel-trip-description">It will stay in history and the driver won't be able to start it.</p>
+        <div className="form-buttons">
+          <button ref={keepTrip} type="button" className="secondary" disabled={saving} onClick={() => setCancelling(null)}>Keep trip</button>
+          <button type="button" className="primary danger" disabled={saving} onClick={() => void cancelTrip()}>
+            {saving ? "Cancelling…" : "Confirm cancellation"}
+          </button>
+        </div>
+      </dialog>
       {selected?.lastFix && <MapContainer key={selected.assignment.id} center={[selected.lastFix.latitude, selected.lastFix.longitude]} zoom={15} scrollWheelZoom={false} zoomControl={false}>
         <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
         <ZoomControl position="bottomright" />

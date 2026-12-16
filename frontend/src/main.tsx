@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { divIcon } from "leaflet";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { api } from "./api";
 import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
@@ -25,9 +25,9 @@ type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
 const queryClient = new QueryClient();
 const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours"];
 const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock"];
-const metricLabels = ["Vehicles online", "Vehicles offline", "GPS alerts"];
-const metricIcons: IconName[] = ["wifi", "offline", "alert"];
-const metricColors = ["green", "slate", "amber"];
+const metricLabels = ["Total vehicles", "Vehicles online", "Vehicles offline", "GPS alerts"];
+const metricIcons: IconName[] = ["truck", "wifi", "offline", "alert"];
+const metricColors = ["total", "green", "slate", "amber"];
 const dublin: [number, number] = [53.3498, -6.2603];
 const position = (point: Point): [number, number] => [point.latitude, point.longitude];
 const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -84,9 +84,9 @@ function MapFocus({ target, history, range = "" }: {target?: Vehicle; history?: 
     if (fitted.current === key || !history) return;
     const points = history.positions.map(position);
     if (points.length) {
-      map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
+      map.fitBounds(points, { padding: [24, 24], maxZoom: 17, animate: false });
     } else if (target?.latitude != null && target.longitude != null) {
-      map.setView(position(target), 15);
+      map.setView(position(target), 15, { animate: false });
     }
     fitted.current = key;
   }, [map, key, target, history]);
@@ -162,7 +162,7 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
   const [fleet, setFleet] = useState("");
   const filtered = vehicles.filter(item => (!fleet || item.fleet === fleet) &&
     (item.name + item.id).toLowerCase().includes(search.toLowerCase()));
-  const totals = [vehicles.filter(item => item.connectivity === "ONLINE").length,
+  const totals = [vehicles.length, vehicles.filter(item => item.connectivity === "ONLINE").length,
     vehicles.filter(item => item.connectivity === "OFFLINE").length,
     vehicles.filter(item => item.gps === "LOST").length];
   const route = useRouteHistory(token, selected);
@@ -171,7 +171,7 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
       {metricLabels.map((label, index) => (
         <div className={`metric ${metricColors[index]}`} key={label}>
           <span className="metric-icon"><Icon name={metricIcons[index]} /></span>
-          <div className="metric-value"><strong>{updatedAt ? totals[index] : "—"}</strong><span>{label}</span></div>
+          <div className="metric-value"><span>{label}</span><strong>{updatedAt ? totals[index] : "—"}</strong></div>
         </div>
       ))}
     </section>
@@ -324,6 +324,55 @@ function App() {
   return <ControlRoom session={session} signOut={signOut} />;
 }
 
+const displayPage = (page: string) => page === "Overview" ? "Live fleet" : page;
+
+function WorkspaceNavigation({page, session, navigate, signOut}: {
+  page: string; session: Session; navigate: (page: string) => void; signOut: () => void;
+}) {
+  const drawer = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const close = () => drawer.current?.close();
+  useEffect(() => {
+    const small = window.matchMedia("(max-width: 768px)");
+    const dismissOnResize = () => { if (!small.matches) drawer.current?.close(); };
+    small.addEventListener("change", dismissOnResize);
+    return () => small.removeEventListener("change", dismissOnResize);
+  }, []);
+  const brand = <div className="brand"><span className="brand-mark"><Icon name="truck" /></span><span>FleetTrack</span></div>;
+  const contents = <><span className="nav-caption">Workspace</span>
+    <nav aria-label="Main navigation">{pages.map((item, index) => (item !== "Trips" || session.role === "ADMIN") &&
+      <button key={item} type="button" aria-current={page === item ? "page" : undefined} onClick={() => {
+        navigate(item); close();
+      }}><Icon name={pageIcons[index]} />{displayPage(item)}</button>)}</nav>
+    <div className="account">
+      <span className="avatar" aria-hidden="true">{session.email.slice(0, 2).toUpperCase()}</span>
+      <div className="account-details"><strong title={session.email}>{session.email.split("@")[0]}</strong><small>{displayStatus(session.role)}</small></div>
+      <button className="quiet sign-out" type="button" title="Sign out" aria-label="Sign out" onClick={signOut}><Icon name="logout" /></button>
+    </div></>;
+  return <>
+    <aside className="desktop-nav">{brand}{contents}</aside>
+    <header className="mobile-topbar">
+      <button ref={trigger} className="quiet nav-icon" type="button" aria-label="Open navigation"
+        aria-haspopup="dialog" aria-controls="mobile-navigation" aria-expanded={expanded}
+        onClick={() => { drawer.current?.showModal(); setExpanded(true); }}><Icon name="menu" /></button>
+      {brand}
+      <ThemeToggle />
+    </header>
+    <dialog ref={drawer} id="mobile-navigation" className="mobile-drawer" aria-label="FleetTrack navigation"
+      onClose={() => {
+        setExpanded(false);
+        if (trigger.current?.getClientRects().length) trigger.current.focus();
+      }} onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div className="drawer-inner"><div className="drawer-head">{brand}
+        <button className="quiet nav-icon" type="button" autoFocus aria-label="Close navigation" onClick={close}><Icon name="close" /></button>
+      </div>{contents}</div>
+    </dialog>
+  </>;
+}
+
+const outcomeColors = ["var(--online)", "var(--warn)", "var(--danger)", "var(--muted)"];
+
 function ControlRoom({session, signOut}: {session: Session; signOut: () => void}) {
   const [page, setPage] = useState(pages[0]);
   const [id, setId] = useState("");
@@ -356,43 +405,48 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
   const selected = vehicles.find(item => item.id === id);
   const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
   return <div className="shell">
-    <aside><div className="brand"><span className="brand-mark"><Icon name="truck" /></span><span>FleetTrack</span></div>
-      <nav aria-label="Main navigation">{pages.map((item, index) => (item !== "Trips" || session.role === "ADMIN") &&
-        <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
-        <Icon name={pageIcons[index]} />{item === "Overview" ? "Live fleet" : item}</button>)}</nav>
-      <div className="account">
-        <span className="avatar" aria-hidden="true">{session.email.slice(0, 2).toUpperCase()}</span>
-        <div className="account-details"><strong title={session.email}>{session.email.split("@")[0]}</strong><small>{displayStatus(session.role)}</small></div>
-        <button className="quiet sign-out" title="Sign out" aria-label="Sign out" onClick={signOut}><Icon name="logout" /></button>
-      </div>
-    </aside>
+    <WorkspaceNavigation page={page} session={session} navigate={setPage} signOut={signOut} />
     <main className="workspace">
-      <header className="workspace-head"><div><p className="eyebrow">Control room</p>
-        <h1>{page === "Overview" ? "Live fleet" : page}</h1>
-        {page === "Overview" && <p>Live tracking and fleet status</p>}</div>
+      <header className="workspace-head"><div className="workspace-title">
+        <span className="workspace-context">Operations</span><span className="workspace-divider" aria-hidden="true">/</span>
+        <h1>{displayPage(page)}</h1></div>
         <div className="header-actions">
           {page === "Overview" && vehiclesQuery.dataUpdatedAt > 0 && <span className={`connection-pill ${connected ? "connected" : ""}`}>
             <i />{vehiclesQuery.isError ? "Connection interrupted" : connected ? "Live" : "Polling"} · {time(new Date(vehiclesQuery.dataUpdatedAt).toISOString())}
           </span>}
-          <ThemeToggle />
+          <span className="desktop-theme"><ThemeToggle /></span>
         </div></header>
-      {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
-      {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
-        token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
-      {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
-      {page === "Reconstruction" && <section className="panel">
-        <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
-        <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>
-          <CartesianGrid stroke="var(--border)" vertical={false} />
-          <XAxis dataKey="status" tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
-          <YAxis allowDecimals={false} tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
-          <Bar dataKey="count" fill="var(--accent)" radius={[6,6,0,0]} />
-        </BarChart></ResponsiveContainer></div><AttemptList attempts={attempts} />
-      </section>}
-      {page === "Simulation" && <Simulation token={session.token} />}
-      {page === "Administration" && <Administration token={session.token} />}
-      {page === "Work hours" && <WorkHours token={session.token} admin />}
-      {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} />}
+      <div className="workspace-content">
+        {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
+        {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
+          token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
+        {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
+        {page === "Reconstruction" && <section className="panel">
+          <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
+          <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>
+            <defs>{outcomeColors.map((color, index) => <pattern key={color} id={`outcome-${index}`}
+              width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="5" height="5" fill={color} fillOpacity=".15" />
+              <path d="M0 0v5" stroke={color} strokeWidth="2" />
+            </pattern>)}</defs>
+            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="status" tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
+            <YAxis allowDecimals={false} tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
+            <ChartTooltip cursor={{fill:"var(--hover)"}} contentStyle={{background:"var(--surface)", borderColor:"var(--border)",
+              borderRadius:6, color:"var(--text)"}} itemStyle={{color:"var(--muted)"}} />
+            <Bar dataKey="count" name="Attempts" maxBarSize={62} isAnimationActive={false}>
+              {counts.map((entry, index) => <Cell key={entry.status} fill={`url(#outcome-${index})`} stroke={outcomeColors[index]} />)}
+            </Bar>
+          </BarChart></ResponsiveContainer></div>
+          <ul className="outcome-legend" aria-label="Reconstruction totals">{counts.map(item =>
+            <li key={item.status}><span>{item.status}</span><strong>{analytics.data ? item.count : "—"}</strong></li>)}</ul>
+          <AttemptList attempts={attempts} />
+        </section>}
+        {page === "Simulation" && <Simulation token={session.token} />}
+        {page === "Administration" && <Administration token={session.token} />}
+        {page === "Work hours" && <WorkHours token={session.token} admin />}
+        {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} />}
+      </div>
     </main>
   </div>;
 }

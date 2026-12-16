@@ -42,6 +42,12 @@ Estado · Implementación inicial y pruebas de integración
 - Verificado con pruebas automatizadas de restauración, privacidad de la caché, reintentos, deduplicación y aislamiento; frontend y backend compilados. Integración local de señales y horas con PostgreSQL/PostGIS y Redis, usando un doble de Traccar para el alta del dispositivo.
 - Falta el escenario de cierre con un teléfono físico; no implica captura en segundo plano. Ver [prueba manual](tests/README.md#recuperación-móvil).
 
+## Rediseño Centro de control
+
+- Live fleet adopta un mapa central, indicadores compactos, marcadores de vehículos y un detalle de la unidad seleccionada. Driver GPS separa visualmente GPS y conexión.
+- Los temas oscuro y claro se aplican a todas las secciones y al inicio de sesión. El tema se conserva en el navegador; no se modificaron las API, la base ni la protección de inicio de sesión.
+- Se ejecutaron las pruebas de temas, contraste y recuperación móvil, además de la compilación del frontend. Ver [guía del frontend](frontend/README.md#centro-de-control-y-modos-de-color).
+
 ## Pendiente
 
 | Fase | Estado |

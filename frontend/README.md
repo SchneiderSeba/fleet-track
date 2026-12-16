@@ -11,7 +11,8 @@ La aplicación React y TypeScript ofrece el panel web de flota y la interfaz mó
 | [driver-sw.js](public/driver-sw.js) | Caché de la página pública Driver GPS y sus recursos estáticos para recargar sin conexión |
 | [Administration.tsx](src/Administration.tsx) | Formularios y listados de administración |
 | [api.ts](src/api.ts) | Solicitudes JSON, envío del JWT y manejo de errores HTTP |
-| [style.css](src/style.css) | Estilos y adaptación a pantallas pequeñas |
+| [Theme.tsx](src/Theme.tsx) | Selector global, persistencia del tema y paletas de los mapas |
+| [style.css](src/style.css) | Colores semánticos y diseño responsive para todos los módulos |
 | [nginx.conf.template](nginx.conf.template) | Proxy al backend, rutas de la aplicación y encabezados HTTP |
 
 ```mermaid
@@ -32,6 +33,16 @@ flowchart TD
 - **Administration** gestiona el inventario y los usuarios. El backend autoriza cada operación.
 
 Para compilar la interfaz, ejecuta `npm ci` y `npm run build` en esta carpeta. Para probarla con el backend, usa la [ejecución local](../README.md#ejecución-local).
+
+## Centro de control y modos de color
+
+**Live fleet** prioriza el mapa. Los indicadores cuentan vehículos online, offline y con pérdida de GPS; el selector lateral filtra la flota y muestra la última lectura de la unidad elegida. En el mapa, las líneas de medición, recuperación y estimación conservan etiquetas y estilos distintos en ambos temas. Un tramo desconocido no se dibuja como medido.
+
+El selector **Light mode / Dark mode** está en la cabecera del panel, el inicio de sesión y **Driver GPS**. El modo oscuro es el predeterminado; la preferencia se guarda en el navegador y se comparte entre pestañas del mismo sitio. El tema afecta también los mapas de viajes, gráficas de reconstrucción, formularios de administración y simulación, tablas de costes, jornadas y fichas del conductor. No cambia permisos ni lógica de sincronización.
+
+En **Driver GPS**, la conexión y el estado GPS van en tarjetas separadas. Los contadores muestran las lecturas confirmadas y las que siguen en el teléfono; **Stop sharing** destaca durante la captura, pero conserva el flujo existente.
+
+Prueba la preferencia y el contraste de los controles principales con `npm run test:theme`. Para revisar la interfaz completa, alterna ambos temas en **Live fleet**, **Trip history**, **Reconstruction**, **Simulation**, **Administration**, **Trips**, **Work hours** y **Driver GPS**, y comprueba la selección tras recargar.
 
 ## Horas de trabajo
 

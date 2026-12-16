@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
+import { useMapColors } from "./Theme";
 import { TripHistoryPanel } from "./TripHistory";
 
 type Assignment = {
@@ -49,6 +50,7 @@ function FollowFix({ fix }: { fix: Fix }) {
 }
 
 export function AdminTrips({ token, vehicles }: { token: string; vehicles: VehicleOption[] }) {
+  const palette = useMapColors();
   const client = useQueryClient();
   const drivers = useQuery({ queryKey: ["trip-drivers"], queryFn: () => api<DriverOption[]>("/admin/drivers", token) });
   const trips = useQuery({ queryKey: ["trips"], queryFn: () => api<MonitoredTrip[]>("/admin/trips", token), refetchInterval: 5000 });
@@ -129,7 +131,7 @@ export function AdminTrips({ token, vehicles }: { token: string; vehicles: Vehic
         <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
         <ZoomControl position="bottomright" />
         <FollowFix fix={selected.lastFix} />
-        <CircleMarker center={[selected.lastFix.latitude, selected.lastFix.longitude]} radius={9}>
+        <CircleMarker center={[selected.lastFix.latitude, selected.lastFix.longitude]} radius={9} pathOptions={{color:palette.outline,fillColor:palette.vehicle,fillOpacity:1}}>
           <Tooltip>{selected.assignment.vehicleName}</Tooltip>
         </CircleMarker>
       </MapContainer>}

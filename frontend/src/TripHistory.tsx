@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
+import { useMapColors } from "./Theme";
 import { Efficiency, TripEfficiencyPanel } from "./TripEfficiency";
 
 type Coordinate = { latitude: number; longitude: number };
@@ -42,6 +43,7 @@ function FitHistory({ points }: { points: LatLng[] }) {
 }
 
 function HistoryMap({ history }: { history: History }) {
+  const palette = useMapColors();
   const planned = history.plannedRoute?.coordinates.map(([lon,lat]): LatLng => [lat,lon]) ?? [];
   const measured: Record<string,LatLng[][]> = { CONFIRMED: [], RECOVERED: [] };
   const isolated = new Set(history.points);
@@ -67,14 +69,14 @@ function HistoryMap({ history }: { history: History }) {
     <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
     <ZoomControl position="bottomright" />
     <FitHistory points={bounds} />
-    {planned.length > 0 && <Polyline positions={planned} pathOptions={{ color:"#536377", dashArray:"6 7", weight:3 }} />}
-    <Polyline positions={measured.CONFIRMED} pathOptions={{ color:"#168465", weight:5 }} />
-    <Polyline positions={measured.RECOVERED} pathOptions={{ color:"#286bd0", weight:5 }} />
-    <Polyline positions={estimates} pathOptions={{ color:"#be660e", dashArray:"8 8", weight:5 }} />
+    {planned.length > 0 && <Polyline positions={planned} pathOptions={{ color:palette.planned, dashArray:"6 7", weight:3 }} />}
+    <Polyline positions={measured.CONFIRMED} pathOptions={{ color:palette.confirmed, weight:5 }} />
+    <Polyline positions={measured.RECOVERED} pathOptions={{ color:palette.recovered, weight:5 }} />
+    <Polyline positions={estimates} pathOptions={{ color:palette.estimated, dashArray:"8 8", weight:5 }} />
     {[...isolated].map((point,index) => <CircleMarker key={index} center={position(point)} radius={4}
-      pathOptions={{ color:point.provenance === "RECOVERED" ? "#286bd0" : "#168465" }} />)}
+      pathOptions={{ color:point.provenance === "RECOVERED" ? palette.recovered : palette.confirmed }} />)}
     {history.points.filter(point => point.offRoute).slice(0,200).map((point,index) => <CircleMarker key={index}
-      center={position(point)} radius={5} pathOptions={{ color:"#ae2737", fillOpacity:.6 }}><Tooltip>Off route · {clock(point.time)}</Tooltip></CircleMarker>)}
+      center={position(point)} radius={5} pathOptions={{ color:palette.warning, fillOpacity:.6 }}><Tooltip>Off route · {clock(point.time)}</Tooltip></CircleMarker>)}
   </MapContainer>;
 }
 

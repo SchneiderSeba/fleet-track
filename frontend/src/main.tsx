@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
+import { divIcon } from "leaflet";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { api } from "./api";
 import { WorkHours } from "./WorkHours";
@@ -9,6 +10,7 @@ import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
 import { Icon, type IconName } from "./Icon";
+import { ThemeProvider, ThemeToggle, useMapColors } from "./Theme";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
@@ -21,14 +23,21 @@ type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
 const queryClient = new QueryClient();
 const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours"];
 const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock"];
-const metricLabels = ["Total vehicles", "Online", "Offline", "GPS signal losses"];
-const metricIcons: IconName[] = ["truck", "wifi", "offline", "signal"];
-const metricColors = ["teal", "green", "red", "amber"];
-const colors: Record<string, string> = { CONFIRMED: "#179779", RECOVERED: "#377fee", ESTIMATED: "#ea842f" };
+const metricLabels = ["Vehicles online", "Vehicles offline", "GPS alerts"];
+const metricIcons: IconName[] = ["wifi", "offline", "alert"];
+const metricColors = ["green", "slate", "amber"];
 const dublin: [number, number] = [53.3498, -6.2603];
 const position = (point: Point): [number, number] => [point.latitude, point.longitude];
 const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const displayStatus = (status: string) => status.charAt(0) + status.slice(1).toLowerCase();
+// Keep marker markup static: vehicle names are rendered by React in tooltips, not interpolated here.
+const truckMarker = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h11v12H7m-4 0H2V5h1m11 4h4l4 4v4h-3m-5 0h1"/><circle cx="6" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>';
+const vehicleMarkers = {
+  online:divIcon({className:"fleet-marker",html:truckMarker,iconSize:[31,31]}),
+  offline:divIcon({className:"fleet-marker marker-offline",html:truckMarker,iconSize:[31,31]}),
+  warning:divIcon({className:"fleet-marker marker-warning",html:truckMarker,iconSize:[31,31]}),
+  selected:divIcon({className:"fleet-marker marker-selected",html:truckMarker,iconSize:[35,35]}),
+};
 const resultOf = (attempt: Attempt) => attempt.result ? JSON.parse(attempt.result) as Result : undefined;
 
 function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: boolean}) {
@@ -49,7 +58,8 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
     } finally { setBusy(false); }
   }
   return <main className="phone-page"><form className="phone-card" onSubmit={submit}>
-    <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong></header>
+    <header className="phone-header"><span className="brand-mark"><Icon name="truck" /></span><strong>FleetTrack</strong>
+      <div className="header-actions"><ThemeToggle /></div></header>
     <h1>{phone ? "Driver GPS" : "Fleet operations"}</h1>
     <p>{phone ? "Use your driver account to share your GPS." : "Use your fleet account to monitor vehicles."}</p>
     <label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
@@ -84,6 +94,8 @@ function MapFocus({ target, history, range = "" }: {target?: Vehicle; history?: 
 function FleetMap({ vehicles = [], selected, history, select, range }: {
   vehicles?: Vehicle[]; selected?: Vehicle; history?: History; select?: (id: string) => void; range?: string;
 }) {
+  const palette = useMapColors();
+  const colors: Record<string,string> = {CONFIRMED:palette.confirmed,RECOVERED:palette.recovered,ESTIMATED:palette.estimated};
   const measured = history?.positions ?? [];
   const gaps = history?.reconstructions.filter(gap => gap.active) ?? [];
   const gapTimes = gaps.map(gap => [Date.parse(gap.start_at), Date.parse(gap.end_at)]);
@@ -117,42 +129,27 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
     <ZoomControl position="bottomright" />
     <MapFocus target={selected} history={history} range={range} />
     {Object.entries(lines).map(([style, paths]) => <Polyline key={style} positions={paths}
-      pathOptions={{ color: colors[style] ?? "#526379", dashArray: style === "BETWEEN" ? "3 7" : undefined, weight: 5 }} />)}
+      pathOptions={{ color: colors[style] ?? palette.sparse, dashArray: style === "BETWEEN" ? "3 7" : undefined, weight: 5 }} />)}
     {measured.length > 0 && <>
       <CircleMarker center={position(measured[0])} radius={6} pathOptions={{ color: colors.CONFIRMED }}>
         <Tooltip>First fix · {time(measured[0].recorded_at)}</Tooltip>
       </CircleMarker>
       {measured.length > 1 && <CircleMarker center={position(measured[measured.length - 1])} radius={6}
-        pathOptions={{ color: "#17243b" }}><Tooltip>Last fix · {time(measured[measured.length - 1].recorded_at)}</Tooltip></CircleMarker>}
+        pathOptions={{ color: palette.finish }}><Tooltip>Last fix · {time(measured[measured.length - 1].recorded_at)}</Tooltip></CircleMarker>}
     </>}
     {gaps.map(attempt => {
       const result = resultOf(attempt);
       return result?.positions.length ? <Polyline key={attempt.id} positions={result.positions.map(position)} pathOptions={{ color: colors.ESTIMATED, dashArray: "7 9", weight: 5 }} /> : null;
     })}
     {vehicles.filter(vehicle => vehicle.latitude != null && vehicle.longitude != null).map(vehicle => (
-      <CircleMarker key={vehicle.id} center={position(vehicle)} radius={selected?.id === vehicle.id ? 11 : 8}
-        pathOptions={{ color: "white", weight: 3, fillColor: vehicle.connectivity === "OFFLINE" ? "#6c788b" : "#2366e1", fillOpacity: 1 }}
-        eventHandlers={{ click: () => select?.(vehicle.id) }}>
+      <Marker key={vehicle.id} position={position(vehicle)} alt={vehicle.name} title={vehicle.name}
+        icon={vehicleMarkers[selected?.id === vehicle.id ? "selected" :
+          vehicle.connectivity === "OFFLINE" ? "offline" : vehicle.gps === "LOST" ? "warning" : "online"]}
+        eventHandlers={{click:() => select?.(vehicle.id)}}>
         <Tooltip>{vehicle.name} · {vehicle.recorded_at ? time(vehicle.recorded_at) : "No fix"}</Tooltip>
-      </CircleMarker>
+      </Marker>
     ))}
   </MapContainer>;
-}
-
-function Trend({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  const low = Math.min(...values);
-  const spread = Math.max(...values) - low;
-  const path = values.map((value, index) => [
-    2 + index * 106 / (values.length - 1), spread ? 32 - (value - low) * 28 / spread : 22,
-  ]);
-  const points = path.map(point => point.join(",")).join(" ");
-  const last = path[path.length - 1];
-  return <svg className="metric-trend" viewBox="0 0 112 42" aria-hidden="true">
-    <polygon points={`2,42 ${points} 108,42`} fill="currentColor" opacity=".10" />
-    <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.75" />
-    <circle cx={last[0]} cy={last[1]} r="2.8" fill="currentColor" />
-  </svg>;
 }
 
 function Dashboard({ vehicles, attempts, selected, select, token, openHistory, updatedAt }: {
@@ -163,30 +160,29 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
   const [fleet, setFleet] = useState("");
   const filtered = vehicles.filter(item => (!fleet || item.fleet === fleet) &&
     (item.name + item.id).toLowerCase().includes(search.toLowerCase()));
-  const totals = [vehicles.length, vehicles.filter(item => item.connectivity === "ONLINE").length,
-    vehicles.filter(item => item.connectivity === "OFFLINE").length, vehicles.filter(item => item.gps === "LOST").length];
-  const [history, setHistory] = useState<{ at: number; totals: number[] }[]>([]);
-  useEffect(() => {
-    if (!updatedAt) return;
-    setHistory(current => current.at(-1)?.at === updatedAt ? current : [...current.slice(-11), { at: updatedAt, totals }]);
-  }, [updatedAt]);
+  const totals = [vehicles.filter(item => item.connectivity === "ONLINE").length,
+    vehicles.filter(item => item.connectivity === "OFFLINE").length,
+    vehicles.filter(item => item.gps === "LOST").length];
   const route = useRouteHistory(token, selected);
   return <>
     <section className="metrics" aria-label="Fleet totals">
       {metricLabels.map((label, index) => (
         <div className={`metric ${metricColors[index]}`} key={label}>
-          <div className="metric-head"><span>{label}</span><span className="metric-icon"><Icon name={metricIcons[index]} /></span></div>
-          <div className="metric-bottom"><strong>{updatedAt ? totals[index] : "—"}</strong>
-            <Trend values={history.map(snapshot => snapshot.totals[index])} />
-          </div>
+          <span className="metric-icon"><Icon name={metricIcons[index]} /></span>
+          <div className="metric-value"><strong>{updatedAt ? totals[index] : "—"}</strong><span>{label}</span></div>
         </div>
       ))}
     </section>
     <div className="dashboard">
       <section className="panel map-panel"><div className="panel-head"><div className="map-heading"><h2>{selected ? selected.name : "Live map"}</h2>
         {selected && <RouteStatus selected={selected} route={route} />}</div>
-        {selected && <button className="primary with-icon" onClick={openHistory}><Icon name="history" />Route history</button>}</div>
-        <FleetMap vehicles={filtered} selected={selected} select={select} history={route.data} />
+        <span className="count-pill">GPS telemetry</span></div>
+        <div className="map-frame">
+          <FleetMap vehicles={filtered} selected={selected} select={select} history={route.data} />
+          <div className="map-key" aria-label="Map route legend">
+            <span className="key-measured">Measured</span><span className="key-recovered">Recovered</span><span className="key-estimated">Estimated</span>
+          </div>
+        </div>
       </section>
       <section className="panel roster"><div className="panel-head"><h2>Vehicles</h2><span className="count-pill">{filtered.length} shown</span></div>
         <div className="filters"><div className="search-field"><Icon name="search" /><input aria-label="Search vehicles" placeholder="Search vehicles" value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -202,6 +198,13 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
             <span className="vehicle-state"><Status value={item.connectivity} /><small>{item.gps} · {item.speed_kmh == null ? "—" : Math.round(item.speed_kmh) + " km/h"}</small></span>
           </button>)}
         </div>
+        {selected && <div className="vehicle-detail">
+          <div className="vehicle-detail-title"><h3>{selected.name}</h3><Status value={selected.connectivity} /></div>
+          <div className="vehicle-fix"><Icon name="location" /><span>Last confirmed fix</span>
+            <strong>{selected.recorded_at ? time(selected.recorded_at) : "No fix"}</strong></div>
+          {selected.gps === "LOST" && <div className="vehicle-warning"><Icon name="alert" />GPS signal lost</div>}
+          <button className="primary with-icon" disabled={!selected.device_id} onClick={openHistory}><Icon name="history" />Route history</button>
+        </div>}
       </section>
     </div>
     <section className="panel"><div className="panel-head"><h2>Recent GPS events</h2></div>
@@ -350,10 +353,10 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
   const selected = vehicles.find(item => item.id === id);
   const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
   return <div className="shell">
-    <aside><div className="brand"><span className="brand-mark"><Icon name="navigation" /></span>FleetTrack</div>
+    <aside><div className="brand"><span className="brand-mark"><Icon name="truck" /></span><span>FleetTrack</span></div>
       <nav aria-label="Main navigation">{pages.map((item, index) => (item !== "Trips" || session.role === "ADMIN") &&
         <button key={item} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>
-        <Icon name={pageIcons[index]} />{item}</button>)}</nav>
+        <Icon name={pageIcons[index]} />{item === "Overview" ? "Live fleet" : item}</button>)}</nav>
       <div className="account">
         <span className="avatar" aria-hidden="true">{session.email.slice(0, 2).toUpperCase()}</span>
         <div className="account-details"><strong title={session.email}>{session.email.split("@")[0]}</strong><small>{displayStatus(session.role)}</small></div>
@@ -361,11 +364,15 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
       </div>
     </aside>
     <main className="workspace">
-      <header className="workspace-head"><div><h1>{page === "Overview" ? "Fleet overview" : page}</h1>
+      <header className="workspace-head"><div><p className="eyebrow">Control room</p>
+        <h1>{page === "Overview" ? "Live fleet" : page}</h1>
         {page === "Overview" && <p>Live tracking and fleet status</p>}</div>
-        {page === "Overview" && vehiclesQuery.dataUpdatedAt > 0 && <span className={`connection-pill ${connected ? "connected" : ""}`}>
-          <i />{vehiclesQuery.isError ? "Connection interrupted" : connected ? "Live" : "Polling"} · {time(new Date(vehiclesQuery.dataUpdatedAt).toISOString())}
-        </span>}</header>
+        <div className="header-actions">
+          {page === "Overview" && vehiclesQuery.dataUpdatedAt > 0 && <span className={`connection-pill ${connected ? "connected" : ""}`}>
+            <i />{vehiclesQuery.isError ? "Connection interrupted" : connected ? "Live" : "Polling"} · {time(new Date(vehiclesQuery.dataUpdatedAt).toISOString())}
+          </span>}
+          <ThemeToggle />
+        </div></header>
       {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
       {page === "Overview" && <Dashboard vehicles={vehicles} attempts={attempts} selected={selected} select={setId}
         token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
@@ -373,7 +380,10 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
       {page === "Reconstruction" && <section className="panel">
         <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
         <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>
-          <CartesianGrid stroke="#e5ebef" vertical={false} /><XAxis dataKey="status" /><YAxis allowDecimals={false} /><Bar dataKey="count" fill="#008da6" radius={[6,6,0,0]} />
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="status" tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
+          <YAxis allowDecimals={false} tick={{fill:"var(--muted)",fontSize:12}} stroke="var(--border)" />
+          <Bar dataKey="count" fill="var(--accent)" radius={[6,6,0,0]} />
         </BarChart></ResponsiveContainer></div><AttemptList attempts={attempts} />
       </section>}
       {page === "Simulation" && <Simulation token={session.token} />}
@@ -384,4 +394,4 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+createRoot(document.getElementById("root")!).render(<QueryClientProvider client={queryClient}><ThemeProvider><App /></ThemeProvider></QueryClientProvider>);

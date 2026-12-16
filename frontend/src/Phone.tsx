@@ -5,6 +5,7 @@ import { ApiError } from "./api";
 import { DriverTrips } from "./Trips";
 import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
+import { ThemeToggle } from "./Theme";
 import { MyFleetProfile } from "./FleetRecords";
 import { clearLegacy, importLegacy, openPhoneDatabase, PhoneOutbox } from "./phoneOutbox";
 import type { GpsFix, Snapshot } from "./phoneOutbox";
@@ -255,30 +256,43 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
 
   return <main className="phone-page">
     <div className="phone-card">
-      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong>
-        <button className="quiet with-icon" onClick={() => {clearWatch();signOut();}}><Icon name="logout" />Sign out</button></header>
-      <h1>Driver GPS</h1>
-      <p>Keep this page in the foreground while sharing. This browser does not record GPS with the app closed.</p>
-      <div className="phone-status" role="status"><strong>{label || "This phone"}</strong>
-        <span>Connection: {network}</span><span>GPS: {gps}</span>
-        {snapshot?.stop && <span>Shift closure pending sync</span>}
-        {syncIssue && <span>{syncIssue}</span>}{message && <span>{message}</span>}
+      <header className="phone-header"><span className="brand-mark"><Icon name="truck" /></span><strong>FleetTrack</strong>
+        <div className="header-actions"><ThemeToggle />
+          <button type="button" className="quiet sign-out" aria-label="Sign out" title="Sign out"
+            onClick={() => {clearWatch();signOut();}}><Icon name="logout" /></button>
+        </div>
+      </header>
+      <div className="phone-heading"><p className="eyebrow">{label || "This phone"}</p><h1>Driver GPS</h1></div>
+      <div className="phone-state-grid" role="status" aria-label="Phone status">
+        <div className={`phone-state ${network === "Network available" ? "state-ok" : "state-watch"}`}>
+          <Icon name={network === "Network available" ? "wifi" : "offline"} />
+          <span><small>Connection</small><strong>{network}</strong></span>
+        </div>
+        <div className={`phone-state ${gps === "GPS fix available" ? "state-ok" : gps === "Paused" ? "" : "state-watch"}`}>
+          <Icon name="location" /><span><small>GPS</small><strong>{gps}</strong></span>
+        </div>
       </div>
+      {(snapshot?.stop || syncIssue || message) && <div className="phone-status" role="status">
+        {snapshot?.stop && <strong>Shift closure pending sync</strong>}
+        {syncIssue && <span>{syncIssue}</span>}{message && <span>{message}</span>}
+      </div>}
       {last && <p className="coordinates">Last saved fix: {last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
-      <div className="phone-stats"><div><strong>{snapshot?.confirmed ?? 0}</strong><span>Confirmed readings</span></div>
-        <div><strong>{snapshot?.pendingPositions ?? 0}</strong><span>Readings on this phone</span></div></div>
+      <div className="phone-stats">
+        <div><Icon name="signal" /><span>Confirmed readings</span><strong>{snapshot?.confirmed ?? 0}</strong></div>
+        <div><Icon name="layers" /><span>Readings on this phone</span><strong>{snapshot?.pendingPositions ?? 0}</strong></div>
+      </div>
       {!!snapshot?.pendingSignals && <p>GPS events awaiting sync: {snapshot.pendingSignals}</p>}
       {!!snapshot?.rejected && <p className="error">Rejected GPS entries kept on this phone: {snapshot.rejected}. Contact an administrator.</p>}
       {snapshot && !snapshot.stop && <>
         {!active && <button className="primary" disabled={busy || storageFailed} onClick={() => void start()}>
           {snapshot.shift || snapshot.startRequest ? "Resume sharing GPS" : "Start sharing GPS"}</button>}
-        {snapshot.shift && <button className={active ? "primary" : "secondary"} disabled={busy} onClick={() => void stop()}>
-          {active ? "Stop sharing" : "End shift"}</button>}
+        {snapshot.shift && <button className={active ? "primary danger with-icon" : "secondary"} disabled={busy} onClick={() => void stop()}>
+          {active && <Icon name="stop" />}{active ? "Stop sharing" : "End shift"}</button>}
       </>}
       {(snapshot?.stop || !!snapshot?.pendingPositions || !!snapshot?.pendingSignals) && navigator.onLine &&
         <button className="secondary" onClick={() => kick.current()}>Sync now</button>}
       <p>{shellReady ? "This page is ready to reopen offline." : "Open this page while online before you need offline access."}
-        {" "}Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records.</p>
+        {" "}Keep this page in the foreground while sharing. Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records.</p>
       <MyFleetProfile token={token} />
       <WorkHours token={token} />
       <DriverTrips token={token} registerPhone={registerPhone} />

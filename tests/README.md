@@ -30,3 +30,7 @@ Carga antes `tests/integration/trip_organizations.sql` y `tests/integration/trip
 `cd frontend && npm run test:phone` prueba IndexedDB, recarga, nueva sesión, reintentos, borrado tras confirmación y caché offline del shell con dobles de navegador y red. `python3 tests/integration/phone_recovery.py` verifica señales GPS idempotentes, conectividad independiente, aislamiento y reintentos de cierre de jornada en el backend. CI ejecuta ambas suites en el entorno de pruebas.
 
 Validación física pendiente: carga `/driver` online en un móvil de prueba, abre una jornada sintética, corta Internet con la pantalla activa y captura varias lecturas. Recarga sin conexión y finaliza la jornada, luego reconecta y comprueba que las lecturas y la hora original de cierre aparecen una sola vez. En una segunda prueba corta el GPS sin cortar Internet: debe quedar un hueco, no un trayecto medido. No uses ubicaciones sensibles ni jornadas reales.
+
+## Temas de la interfaz
+
+`cd frontend && npm run test:theme` comprueba la preferencia inicial, el cambio de tema en el documento y en la barra del navegador, y el contraste de texto, botones y estados en ambas paletas. `npm run test:phone` conserva la cobertura de la cola y la reapertura offline tras cambios en la vista del conductor.

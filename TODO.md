@@ -17,6 +17,39 @@
 10. **Reproductor de rutas y calidad de reconstrucción.** Añadir una línea de tiempo sincronizada con el mapa para inspeccionar observaciones, tramos recuperados, estimaciones y huecos desconocidos. Mostrar por qué el sistema estimó o se abstuvo. Medir error de distancia, coincidencia vial y tasa de abstención con rutas sintéticas reproducibles.
     - **Criterio de cierre:** al reproducir un tramo ambiguo, se mantiene como `UNKNOWN`; si llegan puntos reales tarde, la UI muestra la medición y permite consultar la estimación reemplazada.
 
+## Próximas funcionalidades propuestas
+
+Las propuestas 11 a 19 mantienen los dos permisos existentes. Cada `ADMIN` gestiona su organización. Cada `DRIVER` consulta sus propios datos y registra solicitudes, gastos y entregas vinculados a sus asignaciones. Los cambios de saldo, aprobaciones y ajustes conservan autor, fecha y motivo.
+
+### Administración de empleados
+
+11. **Turnos, vacaciones y ausencias.** Incorporar un calendario de disponibilidad al despacho del punto 7. El conductor solicita días libres y el administrador aprueba o rechaza la solicitud, con aviso de viajes afectados.
+    - **Criterio de cierre.** Una ausencia aprobada impide nuevas asignaciones incompatibles y señala los viajes que requieren reemplazo sin cancelarlos automáticamente.
+12. **Revisión y cierre de horas por periodo.** Comparar los turnos previstos con las jornadas del punto 3. El conductor solicita correcciones y el administrador revisa jornadas abiertas, horas ordinarias y extras antes de cerrar la semana o el mes.
+    - **Criterio de cierre.** Una jornada abierta bloquea el cierre del empleado afectado. Una corrección posterior queda registrada como ajuste y conserva el cierre original.
+13. **Altas, cambios y bajas de personal.** Ampliar la ficha del punto 4 con fecha de baja, historial de puesto y una lista de tareas para reasignar viajes, retirar accesos y recuperar equipos.
+    - **Criterio de cierre.** Al desactivar una cuenta se revoca el acceso, se conservan jornadas y pagos, y quedan visibles los equipos pendientes de devolución.
+
+### Liquidaciones y pagos
+
+14. **Liquidación por empleado.** Configurar tarifas con fecha de vigencia por hora, viaje o periodo. Generar un borrador con horas aprobadas, viajes cerrados, extras y anticipos. Permitir revisar cada concepto y exportarlo a CSV.
+    - **Criterio de cierre.** Al cambiar una tarifa a mitad de mes, cada jornada usa la tarifa vigente en su fecha. Regenerar el borrador evita duplicados y conserva las liquidaciones aprobadas.
+15. **Viáticos, gastos y reintegros.** Permitir al conductor adjuntar comprobantes de combustible, peajes o dietas por viaje e indicar quién pagó. El administrador valida el gasto y lo vincula al coste registrado del punto 5.
+    - **Criterio de cierre.** Un peaje adelantado por el conductor genera un solo coste y un reintegro. Si la empresa lo pagó directamente, el saldo del conductor permanece igual.
+16. **Control de pagos y recibos.** Registrar pagos parciales o completos contra liquidaciones aprobadas, con fecha, importe, medio, referencia y comprobante. Mostrar al conductor su desglose y saldo. La primera versión registra pagos realizados fuera de la app.
+    - **Criterio de cierre.** Una liquidación de 800 € con dos abonos de 300 € muestra 200 € pendientes. Una referencia repetida no descuenta el importe dos veces.
+
+### Stock y suministros
+
+17. **Inventario por depósito y vehículo.** Crear un catálogo de repuestos, consumibles, uniformes y herramientas con unidad de medida, ubicación y stock mínimo. Registrar entradas, traslados, consumos y ajustes por recuento.
+    - **Criterio de cierre.** Trasladar tres unidades de un depósito con diez a un vehículo vacío deja siete y tres respectivamente. Se rechazan salidas superiores al saldo disponible.
+18. **Equipos entregados a empleados.** Asignar teléfonos, GPS, llaves y herramientas por número de serie. El conductor confirma recepción y devolución, con estado y evidencia de daños cuando corresponda.
+    - **Criterio de cierre.** Un equipo entregado queda fuera del stock disponible y no puede asignarse a otra persona hasta registrar su devolución.
+19. **Reposición, compras y proveedores.** Usar las alertas del punto 8 para avisar de existencias bajas. Crear pedidos con proveedor, precio y fecha prevista. Admitir entregas parciales y asociar los consumos al vehículo para calcular su coste.
+    - **Criterio de cierre.** Al recibir seis unidades de un pedido de diez, el stock aumenta en seis y quedan cuatro pendientes. Repetir la confirmación de recepción conserva ambos saldos.
+
+**Orden sugerido.** Empezar por 11 y 12 para disponer de horas revisadas antes de liquidar. Continuar con 14, 15 y 16. El inventario puede avanzar en paralelo desde el 17, seguido del 18 y el 19. Completar el circuito de bajas del 13 cuando ya se puedan consultar los equipos entregados.
+
 ## Estado de implementación
 
 - Puntos 1 y 2 implementados y verificados en integración local.
@@ -28,3 +61,4 @@
 - Punto 10 completado: [reproductor de rutas](README.md#reproducir-rutas), abstención explicada, estimaciones reemplazadas consultables y [evaluación sintética](reconstruction-service/README.md#evaluación-reproducible).
 - Punto 9 completado: paradas ordenadas, visitas u omisiones confirmadas por el conductor, proximidad GPS separada y [ETA con caducidad](frontend/README.md#paradas-de-un-viaje).
 - Punto 8 completado: [centro de alertas operativas](frontend/README.md#centro-de-alertas-operativas) con reglas configurables, reconocimiento, recuperación y un incidente por condición.
+- Puntos 11 a 19 propuestos y pendientes de implementación.

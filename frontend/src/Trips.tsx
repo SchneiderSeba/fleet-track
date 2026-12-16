@@ -154,6 +154,7 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
       const body = action === "start" ? JSON.stringify({ browser: await registerPhone() }) : undefined;
       await api(`/phone/trips/${id}/${action}`, token, { method: "POST", body });
       await client.invalidateQueries({ queryKey: ["driver-trips"] });
+      await client.invalidateQueries({queryKey:["assigned-trip-history",true,id]});
     } catch (failure) { setError((failure as Error).message); }
     finally { setSaving(false); }
   }

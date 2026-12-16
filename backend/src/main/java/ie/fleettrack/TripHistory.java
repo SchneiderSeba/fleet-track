@@ -25,13 +25,15 @@ class TripHistory {
     private static final int MAX_POINTS = 20000;
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final TripEfficiency efficiency;
 
-    TripHistory(JdbcTemplate db, ObjectMapper json) {
+    TripHistory(JdbcTemplate db, ObjectMapper json, TripEfficiency efficiency) {
         this.db = db;
         this.json = json;
+        this.efficiency = efficiency;
     }
 
-    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan) {}
+    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan, TripEfficiency.Plan comparison) {}
     record Point(double latitude, double longitude, OffsetDateTime time, double speed,
                  String provenance, boolean offRoute, boolean signalGap) {}
     record Stop(OffsetDateTime start, OffsetDateTime end, long seconds) {}
@@ -39,7 +41,7 @@ class TripHistory {
     record Interval(OffsetDateTime start, OffsetDateTime end) {}
     record History(List<Point> points, List<Gap> gaps, List<Stop> stops, JsonNode plannedRoute,
                    String vehicleProfile, long elapsedSeconds, long movingSeconds, long unknownSeconds,
-                   boolean truncated) {}
+                   boolean truncated, TripEfficiency.Report efficiency) {}
 
     @GetMapping("/api/admin/trips/{id}/history")
     History admin(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
@@ -53,17 +55,25 @@ class TripHistory {
 
     private History history(Jwt jwt, UUID id, String driver) {
         var trips = db.query("""
-            SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,ST_AsGeoJSON(t.planned_route) AS route
+            SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,ST_AsGeoJSON(t.planned_route) AS route,
+                t.organization_id,t.driver_user_id,t.planned_start,t.planned_arrival,jsonb_array_length(t.stops) AS stop_count,
+                (ST_Length(t.planned_route::geography)/1000)::numeric AS route_km,x.planned_km
             FROM trips t JOIN users u ON u.organization_id=t.organization_id AND u.id=t.driver_user_id
+            LEFT JOIN trip_efficiency_inputs x ON x.organization_id=t.organization_id AND x.trip_id=t.id
             WHERE t.id=? AND t.organization_id=?
             """ + (driver == null ? "" : " AND u.email=? AND u.role='DRIVER'"),
             (row, index) -> new Window(row.getString("gps_device_id"), row.getString("vehicle_profile"),
                 row.getObject("started_at", OffsetDateTime.class), row.getObject("arrived_at", OffsetDateTime.class),
-                parse(row.getString("route"))),
+                parse(row.getString("route")),new TripEfficiency.Plan(row.getString("organization_id"),id,
+                    row.getLong("driver_user_id"),row.getObject("planned_start",OffsetDateTime.class),
+                    row.getObject("planned_arrival",OffsetDateTime.class),row.getObject("started_at",OffsetDateTime.class),
+                    row.getObject("arrived_at",OffsetDateTime.class),row.getInt("stop_count"),
+                    row.getBigDecimal("route_km"),row.getBigDecimal("planned_km"))),
             driver == null ? new Object[]{id,jwt.getClaimAsString("org")} : new Object[]{id,jwt.getClaimAsString("org"),driver});
         if (trips.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Window trip = trips.getFirst();
-        if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false);
+        if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false,
+            efficiency.report(trip.comparison(),null,List.of(),List.of(),0,false,driver == null));
         OffsetDateTime end = trip.arrival() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.arrival();
         var points = db.query("""
             WITH fixes AS (
@@ -99,7 +109,7 @@ class TripHistory {
                     }
                 }, trip.device(),trip.start(),end,trip.profile());
         }
-        return summarize(trip,end,points,estimates,truncated);
+        return summarize(trip,end,points,estimates,truncated,driver == null);
     }
 
     private JsonNode parse(String input) {
@@ -110,8 +120,8 @@ class TripHistory {
         }
     }
 
-    private static History summarize(Window trip, OffsetDateTime end, List<Point> points,
-                                     Map<Interval,JsonNode> estimates, boolean truncated) {
+    private History summarize(Window trip, OffsetDateTime end, List<Point> points,
+                                     Map<Interval,JsonNode> estimates, boolean truncated, boolean includeCosts) {
         var gaps = new ArrayList<Gap>();
         var stops = new ArrayList<Stop>();
         long moving = 0;
@@ -146,7 +156,8 @@ class TripHistory {
             gaps.add(new Gap(trip.start(),end,"UNKNOWN",null));
             unknown = seconds(trip.start(),end);
         }
-        return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated);
+        return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated,
+            efficiency.report(trip.comparison(),end,points,gaps,stops.size(),truncated,includeCosts));
     }
 
     private static long boundaryGap(List<Gap> gaps, OffsetDateTime start, OffsetDateTime end) {

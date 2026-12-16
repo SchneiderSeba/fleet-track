@@ -74,6 +74,12 @@ El historial del viaje aparece en **Trips** y en **Driver GPS → My trips**. Al
 
 Los adjuntos PDF, PNG y JPEG (máximo 4 MB) se guardan en PostgreSQL y se descargan con sesión, no por una URL pública. Eliminar un vehículo o usuario con documentos exige quitar los registros primero. Usa datos ficticios en la demo. Antes de guardar documentos reales, define quién puede administrarlos y cómo se retienen en producción y en los respaldos.
 
+## Eficiencia y costes de un viaje
+
+En **Trips → Trip tracking**, selecciona el viaje. En **Trip efficiency** se comparan distancia, duración y paradas del plan con los datos observados. **Edit plan and costs** permite ajustar la distancia prevista e ingresar combustible, peajes y tarifa laboral por separado para la estimación y el registro en euros. Deja en blanco lo que desconozcas e ingresa 0 si no hubo gasto. Las horas registradas se obtienen de jornadas cerradas que coinciden con el viaje.
+
+En **Driver GPS → My trips**, el conductor ve su horario y el avance temporal, junto con la comparación del recorrido. No ve costes. Los tramos estimados se muestran aparte y los huecos no se cuentan como kilómetros medidos. Consulta el [ADR 0007](docs/adr/0007-trip-efficiency.md) para las reglas de cálculo.
+
 ## Servicios en Railway
 
 En **Overview**, selecciona un dispositivo en el mapa o en la lista para dibujar sus últimas 24 horas con datos. **Route history** abre la vista con filtros de fecha. Los tramos estimados y las conexiones entre lecturas distantes se muestran con líneas discontinuas.

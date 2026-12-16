@@ -21,3 +21,6 @@ La [definición de CI](../.github/workflows/ci.yml) levanta los contenedores, ca
 
 `python3 tests/integration/fleet_records.py` verifica la ficha, los archivos, las asignaciones y los permisos.
 Ejecuta contra un entorno de prueba. Con `FLEET_TEST_CROSS_ORG=1` y la segunda organización cargada, también comprueba que otro administrador no puede leer ni modificar los registros.
+
+`python3 tests/integration/trip_efficiency.py` verifica las comparaciones de viajes, las jornadas solapadas, la separación de costes, el avance y los permisos.
+Carga antes `tests/integration/trip_organizations.sql` y `tests/integration/trip_efficiency.sql` en la base de pruebas; CI lo realiza automáticamente. No ejecutes estas semillas en producción.

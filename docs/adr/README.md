@@ -11,3 +11,4 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 | [0005 · Una cuenta por usuario](0005-user-types.md) | Adoptado | Administración e integración de viajes |
 
 - [0006 · Horas de trabajo](0006-work-hours.md)
+- [0007 · Eficiencia del viaje y costes](0007-trip-efficiency.md)

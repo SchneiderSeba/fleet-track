@@ -1,6 +1,6 @@
 # Estado de FleetTrack
 
-Última actualización · 15 de diciembre de 2026
+Última actualización · 16 de diciembre de 2026
 
 Estado · Implementación inicial y pruebas de integración
 
@@ -29,6 +29,12 @@ Estado · Implementación inicial y pruebas de integración
 - Administración: ficha del conductor, licencias, permisos, vencimientos y documentos privados; matrícula, marca y modelo de vehículos, con asignación de flota, conductor y dispositivo.
 - El conductor solo consulta su ficha, sus propias descargas y los vehículos que tiene asignados. De los permisos de vehículo solo ve los datos, no los archivos.
 - Verificado con el frontend compilado, Spring Boot, PostgreSQL/PostGIS y Redis locales: migración V8, prueba de gestión de flota (CRUD, adjuntos, reasignación y aislamiento entre organizaciones) y regresión de jornadas. No se usaron datos reales ni se probó GPS físico.
+
+## Eficiencia y costes (punto 5)
+
+- V9 añade el plan de distancia y los importes de combustible, peajes y tarifa horaria estimados y registrados. El panel del conductor muestra avance temporal sin datos de costes.
+- Se conservaron por separado la distancia medida y estimada. Los vacíos de GPS no inflan el recorrido, y el coste registrado por kilómetro no se muestra con cobertura parcial.
+- Verificado localmente: compilación de frontend y backend, V9 sobre PostgreSQL/PostGIS, integración de eficiencia con datos sintéticos, aislamiento entre organizaciones y regresiones de fichas de empleo y jornadas. Esto no sustituye la validación con GPS físico.
 
 ## Pendiente
 

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { api } from "./api";
+import { Efficiency, TripEfficiencyPanel } from "./TripEfficiency";
 
 type Coordinate = { latitude: number; longitude: number };
 type Point = Coordinate & { time: string; provenance: string; offRoute: boolean; signalGap: boolean };
@@ -16,6 +17,7 @@ type History = {
   movingSeconds: number;
   unknownSeconds: number;
   truncated: boolean;
+  efficiency?: Efficiency;
 };
 type LatLng = [number, number];
 
@@ -77,13 +79,14 @@ function HistoryMap({ history }: { history: History }) {
 }
 
 export function TripHistoryPanel({ id, token, driver }: { id: string; token: string; driver?: boolean }) {
-  const query = useQuery({ queryKey: ["assigned-trip-history", Boolean(driver), id],
+  const query = useQuery({ queryKey: ["assigned-trip-history", Boolean(driver), id, token],
     queryFn: () => api<History>(`/${driver ? "phone" : "admin"}/trips/${id}/history`, token), refetchInterval: 10000 });
   if (query.isPending) return <p className="empty" role="status">Loading route history…</p>;
   if (query.isError) return <p className="empty error" role="alert">{query.error.message}</p>;
   const history=query.data;
   const deviations=history.points.filter(point => point.offRoute).length;
   return <section className="assigned-history">
+    {history.efficiency && <TripEfficiencyPanel key={id} id={id} token={token} stats={history.efficiency} driver={driver} />}
     <h2>Route history</h2>
     <dl className="history-totals">
       <div><dt>Elapsed</dt><dd>{duration(history.elapsedSeconds)}</dd></div>

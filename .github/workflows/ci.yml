@@ -18,5 +18,9 @@ jobs:
       - run: python3 tests/integration/fleet_records.py
         env:
           FLEET_TEST_CROSS_ORG: '1'
+      - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_efficiency.sql
+      - run: python3 tests/integration/trip_efficiency.py
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
       - if: failure()
         run: docker compose logs --tail 150

@@ -6,8 +6,8 @@ Estado 路 Implementaci贸n inicial y pruebas de integraci贸n
 
 ## Completado
 
-- Usuarios unificados con exactamente ADMIN y DRIVER (V6). Se verificaron cuentas antiguas, bloqueo de OPERATOR migrado, asignaciones y aislamiento entre organizaciones. Se conserva el directorio antiguo como referencia. Las sesiones requieren nuevo inicio de sesi髇 por el identificador de usuario en JWT.
-- Punto 3 implementado con V7: jornadas desde Start sharing GPS hasta Stop sharing, interrupciones sin cierre autom醫ico, consulta del conductor y correcciones auditadas del administrador. Pruebas de API para inicio concurrente, cierre repetido, aislamiento y auditor韆; compilaci髇 de frontend y backend en Docker. Inicio online y sincronizaci髇 pendiente del cierre documentados; pendiente validaci髇 f韘ica en un m髒il y despliegue de esta revisi髇.
+- Usuarios unificados con exactamente ADMIN y DRIVER (V6). Se verificaron cuentas antiguas, bloqueo de OPERATOR migrado, asignaciones y aislamiento entre organizaciones. Se conserva el directorio antiguo como referencia. Las sesiones requieren nuevo inicio de sesi贸n por el identificador de usuario en JWT.
+- Punto 3 implementado con V7: jornadas desde Start sharing GPS hasta Stop sharing, interrupciones sin cierre autom谩tico, consulta del conductor y correcciones auditadas del administrador. Pruebas de API para inicio concurrente, cierre repetido, aislamiento y auditor铆a; compilaci贸n de frontend y backend en Docker. Inicio online y sincronizaci贸n pendiente del cierre documentados; pendiente validaci贸n f铆sica en un m贸vil y despliegue de esta revisi贸n.
 
 
 - Se preserv贸 la especificaci贸n original en [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
@@ -23,6 +23,12 @@ Estado 路 Implementaci贸n inicial y pruebas de integraci贸n
 - El extracto de Dubl铆n carg贸 6.769 nodos viales. LeuvenMapMatching reconstruy贸 tres recortes cortos de prueba. Sigue pendiente el informe de precisi贸n del plan.
 - Se aprovision贸 el [proyecto de Railway](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b) con siete servicios y vol煤menes separados. Se verific贸 en el navegador la pantalla HTTPS de [Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver).
 - Se verific贸 en Railway la revisi贸n `554336f` con los siete servicios activos. La prueba HTTPS registr贸 un dispositivo, guard贸 una lectura ficticia en PostgreSQL mediante Traccar y comprob贸 que reenviarla manten铆a una sola posici贸n.
+
+## Ficha del empleado y administraci贸n de flota (punto 4)
+
+- Administraci贸n: ficha del conductor, licencias, permisos, vencimientos y documentos privados; matr铆cula, marca y modelo de veh铆culos, con asignaci贸n de flota, conductor y dispositivo.
+- El conductor solo consulta su ficha, sus propias descargas y los veh铆culos que tiene asignados. De los permisos de veh铆culo solo ve los datos, no los archivos.
+- Verificado con el frontend compilado, Spring Boot, PostgreSQL/PostGIS y Redis locales: migraci贸n V8, prueba de gesti贸n de flota (CRUD, adjuntos, reasignaci贸n y aislamiento entre organizaciones) y regresi贸n de jornadas. No se usaron datos reales ni se prob贸 GPS f铆sico.
 
 ## Pendiente
 

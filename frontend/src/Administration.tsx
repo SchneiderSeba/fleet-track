@@ -1,15 +1,17 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { FleetRecordAdmin } from "./FleetRecords";
 
 type Asset = { id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
-  legacy_driver_name?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; enabled?: boolean };
+  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; enabled?: boolean };
 const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
 
 export function Administration({token}: {token: string}) {
   const [tab, setTab] = useState<Tab>("fleets");
+  const [recordTarget, setRecordTarget] = useState<Asset>();
   const [editing, setEditing] = useState<Asset>();
   const [formOpen, setFormOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -20,7 +22,7 @@ export function Administration({token}: {token: string}) {
   const drivers = useQuery({queryKey: ["admin", "drivers"], queryFn: () => api<Asset[]>("/admin/drivers", token), enabled: formOpen && tab === "vehicles"});
   const vehicles = useQuery({queryKey: ["admin", "vehicles"], queryFn: () => api<Asset[]>("/admin/vehicles", token), enabled: formOpen && tab === "devices"});
 
-  function show(item?: Asset) { setEditing(item); setFormOpen(true); setMessage(""); }
+  function show(item?: Asset) { setRecordTarget(undefined); setEditing(item); setFormOpen(true); setMessage(""); }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,12 +60,15 @@ export function Administration({token}: {token: string}) {
     <div className="panel-head wrap"><h2>{labels[tab]}</h2><button className="primary" onClick={() => show()}>Add</button></div>
     <div className="legend" aria-label="Administration resources">{tabs.map(item =>
       <button key={item} className={tab === item ? "primary" : "secondary"} onClick={() => {
-        setTab(item); setFormOpen(false); setMessage("");
+        setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
       }}>{labels[item]}</button>)}</div>
     {formOpen && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
       {tab !== "users" && !editing && <label>Identifier<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" /></label>}
       {tab !== "users" && tab !== "devices" && <label>Name<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>}
       {tab === "vehicles" && <>
+        <label>Registration<input name="registration" maxLength={32} defaultValue={editing?.registration ?? ""} /></label>
+        <label>Make<input name="make" maxLength={80} defaultValue={editing?.make ?? ""} /></label>
+        <label>Model<input name="model" maxLength={80} defaultValue={editing?.model ?? ""} /></label>
         <label>Fleet<select name="fleetId" defaultValue={editing?.fleet_id ?? ""}><option value="">Unassigned</option>
           {fleets.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Driver account<select name="driverUserId" defaultValue={editing?.driver_user_id ?? ""}><option value="">Unassigned</option>
@@ -86,12 +91,21 @@ export function Administration({token}: {token: string}) {
       <div className="form-buttons"><button className="primary" disabled={busy}>Save</button>
         <button type="button" className="secondary" onClick={() => setFormOpen(false)}>Cancel</button></div>
     </form>}
+    {recordTarget && <FleetRecordAdmin key={String(recordTarget.id)} token={token}
+      target={{scope:tab === "users" ? "employees" : "vehicles",id:recordTarget.id,
+        label:recordTarget.name || recordTarget.email || String(recordTarget.id)}}
+      close={() => setRecordTarget(undefined)} />}
     {message && <p className="empty" role="status">{message}</p>}
     {list.isError && <p className="empty error">{list.error.message}</p>}
     {!list.data?.length && !list.isError && <p className="empty">{list.isPending ? "Loading…" : "No records yet."}</p>}
     {list.data?.map(item => <div key={item.id} className="attempt">
       <strong>{item.name || item.email || item.id}</strong><span>{item.role || item.vehicle_id || item.fleet_id || ""}</span>
       {tab === "users" && item.name && <span>{item.email}</span>}
+      {tab === "vehicles" && item.registration && <span>{item.registration}</span>}
+      {(tab === "vehicles" || (tab === "users" && item.role === "DRIVER")) &&
+        <button className="secondary" onClick={() => {setFormOpen(false); setRecordTarget(item); setMessage("");}}>
+          {tab === "users" ? "Employee profile" : "Permits & documents"}
+        </button>}
       {item.enabled === false && <span className="status offline">Disabled</span>}
       <button className="secondary" onClick={() => show(item)}>Edit</button><button className="secondary" onClick={() => void remove(item)}>Delete</button>
     </div>)}

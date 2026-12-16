@@ -17,3 +17,7 @@ python tests/integration/phone_gps.py
 ```
 
 La [definición de CI](../.github/workflows/ci.yml) levanta los contenedores, carga una [segunda organización de prueba](integration/trip_organizations.sql) y recoge los logs en caso de fallo. La prueba registra un dispositivo, escribe posiciones y comprueba la asignación y el ciclo de un viaje. Con `FLEET_TEST_CROSS_ORG=1` comprueba también el aislamiento entre organizaciones. Usa un entorno local o de CI para estas comprobaciones.
+
+
+`python3 tests/integration/fleet_records.py` verifica la ficha, los archivos, las asignaciones y los permisos.
+Ejecuta contra un entorno de prueba. Con `FLEET_TEST_CROSS_ORG=1` y la segunda organización cargada, también comprueba que otro administrador no puede leer ni modificar los registros.

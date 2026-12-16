@@ -167,3 +167,13 @@ small { font-size: .71rem; color: var(--muted); }
 
 .work-shift { padding: 18px 22px; border-top: 1px solid var(--border, #dde5eb); overflow-wrap: anywhere; }
 .work-shift p { font-size: 13px; color: #64748b; }
+
+.fleet-profile { border: 1px solid #dce5ef; border-radius: 12px; margin: 16px 0; padding: 14px; }
+.fleet-profile summary { cursor: pointer; font-weight: 650; }
+.my-fleet-profile { text-align: left; }
+.fleet-details, .fleet-records { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; padding: 0; }
+.fleet-details dt { font-weight: 650; }
+.fleet-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.fleet-records { list-style: none; }
+.fleet-records li { display: grid; gap: 6px; border: 1px solid #dce5ef; border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+.fleet-records .form-buttons:empty { display: none; }

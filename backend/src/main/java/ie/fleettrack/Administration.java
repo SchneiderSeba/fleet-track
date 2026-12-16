@@ -37,7 +37,8 @@ class Administration {
     }
 
     record Asset(String id, String name, String fleetId, Long driverUserId, String email,
-                 String password, String role, String vehicleId, Boolean enabled) {}
+                 String password, String role, String vehicleId, Boolean enabled,
+                 String registration, String make, String model) {}
 
     @GetMapping({"/drivers", "/trip-drivers"})
     List<Map<String,Object>> drivers(@AuthenticationPrincipal Jwt jwt) {
@@ -53,7 +54,7 @@ class Administration {
         Resource resource = Resource.parse(type);
         String columns = switch (resource) {
             case VEHICLES -> """
-                id,name,fleet_id,driver_user_id,
+                id,name,fleet_id,driver_user_id,registration,make,model,
                 (SELECT name FROM legacy_driver_directory d
                  WHERE d.organization_id=vehicles.organization_id AND d.id=vehicles.legacy_driver_id) AS legacy_driver_name
                 """;
@@ -85,10 +86,12 @@ class Administration {
                         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a driver account from this organization");
                     }
                     db.update("""
-                        INSERT INTO vehicles(organization_id,id,name,fleet_id,driver_user_id)
-                        VALUES (?,?,?,?,?) ON CONFLICT(organization_id,id) DO UPDATE
-                        SET name=excluded.name,fleet_id=excluded.fleet_id,driver_user_id=excluded.driver_user_id
-                        """, org,id,label(asset.name()),optional(asset.fleetId()),asset.driverUserId());
+                        INSERT INTO vehicles(organization_id,id,name,fleet_id,driver_user_id,registration,make,model)
+                        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(organization_id,id) DO UPDATE
+                        SET name=excluded.name,fleet_id=excluded.fleet_id,driver_user_id=excluded.driver_user_id,
+                            registration=excluded.registration,make=excluded.make,model=excluded.model
+                        """, org,id,label(asset.name()),optional(asset.fleetId()),asset.driverUserId(),
+                        registration(asset.registration()),FleetRecords.optional(asset.make(),80),FleetRecords.optional(asset.model(),80));
                 }
                 case DEVICES -> {
                     if (asset.vehicleId() == null || asset.vehicleId().isBlank()) {
@@ -137,8 +140,9 @@ class Administration {
             SELECT EXISTS (SELECT 1 FROM vehicles WHERE organization_id=? AND driver_user_id=?)
                 OR EXISTS (SELECT 1 FROM trips WHERE organization_id=? AND driver_user_id=? AND arrived_at IS NULL)
                 OR EXISTS (SELECT 1 FROM work_shifts WHERE organization_id=? AND user_id=? AND ended_at IS NULL)
-            """, Boolean.class,org,userId,org,userId,org,userId))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve vehicle, open shift and open trip assignments before changing the user type");
+                OR EXISTS (SELECT 1 FROM fleet_records WHERE organization_id=? AND user_id=?)
+            """, Boolean.class,org,userId,org,userId,org,userId,org,userId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve vehicle and trip assignments, open shifts and employee records before changing the user type");
         }
         int changed = db.update("""
             UPDATE users SET email=?,password_hash=COALESCE(?,password_hash),role=?,
@@ -175,6 +179,11 @@ class Administration {
     private static String label(String value) {
         if (value == null || value.isBlank() || value.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return value.trim();
+    }
+
+    private static String registration(String value) {
+        String cleaned = FleetRecords.optional(value,32);
+        return cleaned == null ? null : FleetRecords.optional(cleaned.toUpperCase(java.util.Locale.ROOT),32);
     }
 
     private static String optional(String value) { return value == null || value.isBlank() ? null : value; }

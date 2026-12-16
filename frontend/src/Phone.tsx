@@ -3,6 +3,7 @@ import { api } from "./api";
 import { DriverTrips } from "./Trips";
 import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
+import { MyFleetProfile } from "./FleetRecords";
 
 type Sample = {
   eventId: string; sequence: number; recordedAt: string; latitude: number; longitude: number;
@@ -179,6 +180,7 @@ export function Phone({ token, account, signOut }: { token: string; account: str
       <div className="phone-stats"><div><strong>{sent}</strong><span>Confirmed</span></div><div><strong>{pending}</strong><span>On this phone</span></div></div>
       {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" disabled={busy} onClick={() => void start()}>Start sharing GPS</button>}
       <p>Closing this page pauses GPS but keeps your shift open. Resume sharing, then use Stop sharing to end it.</p>
+      <MyFleetProfile token={token} />
       <WorkHours token={token} />
       <DriverTrips token={token} registerPhone={registerPhone} />
     </div>

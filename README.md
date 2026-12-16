@@ -66,6 +66,14 @@ La estimación se basa en el horario previsto y se ajusta si la salida se retras
 
 El historial del viaje aparece en **Trips** y en **Driver GPS → My trips**. Al planificar, elige el perfil vial del vehículo. Si añades una línea planificada con pares de latitud y longitud, el historial puede señalar lecturas alejadas de esa línea. Los tramos estimados se muestran separados de los puntos observados. Los huecos sin evidencia se muestran como **Unknown**.
 
+## Ficha del empleado y administración de flota
+
+- **Administration → Users → Employee profile**: registra número de empleado, teléfono, cargo, fecha de ingreso, licencias, permisos y documentos. Los vencimientos se muestran en la ficha; no se envían notificaciones.
+- **Administration → Vehicles**: edita matrícula, marca y modelo, vincula flota y conductor, y abre **Permits & documents** para gestionar los registros del vehículo. **Devices** vincula un identificador GPS al vehículo sin cambiar el flujo de Traccar.
+- **Driver GPS → My profile and vehicles**: el conductor consulta su ficha, sus propios documentos y los vehículos que tiene asignados en Administración. Puede ver los datos de sus permisos de vehículo, pero no sus archivos.
+
+Los adjuntos PDF, PNG y JPEG (máximo 4 MB) se guardan en PostgreSQL y se descargan con sesión, no por una URL pública. Eliminar un vehículo o usuario con documentos exige quitar los registros primero. Usa datos ficticios en la demo. Antes de guardar documentos reales, define quién puede administrarlos y cómo se retienen en producción y en los respaldos.
+
 ## Servicios en Railway
 
 En **Overview**, selecciona un dispositivo en el mapa o en la lista para dibujar sus últimas 24 horas con datos. **Route history** abre la vista con filtros de fecha. Los tramos estimados y las conexiones entre lecturas distantes se muestran con líneas discontinuas.

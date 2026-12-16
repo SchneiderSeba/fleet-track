@@ -15,5 +15,8 @@ jobs:
       - run: python3 tests/integration/work_hours.py
         env:
           FLEET_TEST_CROSS_ORG: '1'
+      - run: python3 tests/integration/fleet_records.py
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
       - if: failure()
         run: docker compose logs --tail 150

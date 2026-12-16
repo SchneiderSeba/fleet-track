@@ -102,3 +102,14 @@ mantiene las acciones correspondientes y ofrece una foto opcional; usá **Add ph
 o **Change photo** para cargar un JPEG/PNG de hasta 2 MiB, reemplazarlo o quitarlo.
 La foto se puede añadir después de crear el registro; cambiarla no modifica sus
 asignaciones, incluido el enlace automático de Driver GPS.
+
+### Centro de alertas operativas
+
+En **Alerts**, un administrador ve los últimos incidentes de desconexión,
+pérdida de GPS y desvío sostenido. Cada tarjeta indica vehículo, dispositivo,
+apertura, duración, última lectura válida y si el incidente se recuperó o se
+dejó de monitorizar. **Acknowledge** registra quién lo revisó sin cerrarlo.
+**Open vehicle** lleva al vehículo en **Live fleet** cuando sigue disponible;
+**Open trip** abre el viaje asociado. **Configure thresholds** ajusta los
+segundos de espera y el ancho del corredor para la organización. Las tarjetas
+se actualizan cada cinco segundos y no envían notificaciones externas.

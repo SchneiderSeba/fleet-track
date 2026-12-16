@@ -27,4 +27,4 @@
 - Punto 7 completado: tablero filtrable, edición y cancelación de pendientes, validación concurrente de recursos y [auditoría de despacho](backend/README.md#despacho-de-viajes).
 - Punto 10 completado: [reproductor de rutas](README.md#reproducir-rutas), abstención explicada, estimaciones reemplazadas consultables y [evaluación sintética](reconstruction-service/README.md#evaluación-reproducible).
 - Punto 9 completado: paradas ordenadas, visitas u omisiones confirmadas por el conductor, proximidad GPS separada y [ETA con caducidad](frontend/README.md#paradas-de-un-viaje).
-- Punto 8 pendiente.
+- Punto 8 completado: [centro de alertas operativas](frontend/README.md#centro-de-alertas-operativas) con reglas configurables, reconocimiento, recuperación y un incidente por condición.

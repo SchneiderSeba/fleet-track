@@ -75,3 +75,15 @@ con `FLEET_TEST_URL` apuntando a un backend de pruebas desechable y cargá antes
 `tests/integration/trip_organizations.sql`. Usa registros de demo y comprueba
 creación, reemplazo, retiro, formato, tamaño y separación de roles/organizaciones.
 No ejecutar en producción.
+
+### Centro de alertas
+
+Con Flyway V16 y `tests/integration/trip_organizations.sql` cargado, ejecutá
+`FLEET_TEST_OPERATIONAL_ALERTS=1 python3 tests/integration/operational_alerts.py`
+contra un backend **desechable**. Configurá `FLEET_TEST_URL` y las variables PG
+para la misma base, y arrancá el backend de prueba con
+`FLEET_ALERT_SCAN_MILLIS=3600000`: el escenario controla la hora del evaluador.
+Comprueba una desconexión y recuperación en el mismo incidente, reconocimiento
+idempotente, límites de reglas, pérdida explícita de GPS, dato tardío,
+desvío breve frente a sostenido, captura obsoleta y aislamiento por organización.
+Nunca se debe apuntar a producción.

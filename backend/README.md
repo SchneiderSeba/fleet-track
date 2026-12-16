@@ -95,3 +95,25 @@ la misma organización puede operar sobre la foto. La lista devuelve una revisi�
 no los bytes. Se aceptan JPEG/PNG de hasta 2 MiB, 4096 px por lado y 12 megapíxeles.
 El servidor decodifica y vuelve a codificar como JPEG de hasta 768 px por lado,
 sin copiar metadatos. La descarga autenticada se sirve sin caché.
+
+### Centro de alertas operativas
+
+El backend evalúa las condiciones cada 5 segundos (PostgreSQL/PostGIS, sin canales
+externos). Un ADMIN puede consultar `GET /api/admin/alerts` (hasta 200, abiertas
+primero), reconocer una alerta con `POST /api/admin/alerts/{id}/acknowledge` y
+consultar o ajustar los umbrales de su organización con `GET/PUT /api/admin/alerts/rules`.
+El reconocimiento no cierra el incidente. El primer reconocimiento se conserva
+aunque se repita la solicitud. Se distingue **Recovered** de **Monitoring ended**.
+
+Por defecto: 45 s sin contacto, 15 s de pérdida explícita de GPS mientras hay
+contacto, y 30 s de lecturas consecutivas fuera de un corredor de 100 m en un viaje
+activo con ruta planificada. Se usa el último heartbeat o una captura reciente
+(no la entrega tardía de un punto antiguo). La pérdida de red no se convierte
+en pérdida de GPS. Sin evidencia reciente de retorno no se cierra un desvío.
+No se infiere un desvío de una estimación, una muestra aislada o un hueco de más
+de 30 s; la incertidumbre de la observación amplía el corredor para abrirlo.
+
+Los GPS fijos se monitorizan una vez que reportan. Los teléfonos se vigilan en
+un viaje activo o si están vinculados a un vehículo y su conductor tiene una
+jornada abierta. Se excluyen teléfonos sin actividad esperada y vehículos
+del simulador retirados, fuera del número configurado o con la simulación pausada.

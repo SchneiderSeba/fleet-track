@@ -116,3 +116,16 @@ V14 añade paradas con ubicación y orden, confirmación por el conductor u omis
 ### Tarjetas de Administración con fotos
 
 Fleets, Vehicles, Devices y Users usan tarjetas adaptables y conservan sus acciones y vínculos. V15 añade fotos opcionales JPEG/PNG, normalizadas a JPEG sin metadatos y accesibles únicamente por ADMIN de la organización. Se verificaron carga, reemplazo y retiro en PostgreSQL, permisos y formatos, y la interacción de los cuatro apartados en Chromium.
+
+### Punto 8: centro de alertas operativas
+
+V16 agrega incidentes durables y umbrales por organización. **Alerts** permite
+filtrar incidentes, reconocerlos y consultar su recuperación, última lectura,
+duración y vehículo o viaje. GPS y conectividad se evalúan por separado; los
+desvíos requieren muestras consecutivas en una ruta planificada. Una baja o pausa
+de monitoreo no se presenta como recuperación.
+
+Verificado con PostgreSQL/PostGIS y Spring Boot usando telemetría sintética,
+incluidos duplicados, pérdida y recuperación, GPS desactualizado, acceso entre
+organizaciones y configuración. TypeScript/Vite y recorridos de escritorio y
+móvil en Chromium cubren la interacción. No se probaron dispositivos físicos.

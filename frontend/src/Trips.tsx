@@ -108,12 +108,12 @@ function DispatchHistory({ token, id }: { token: string; id: string }) {
   </section>;
 }
 
-export function AdminTrips({ token, vehicles }: { token: string; vehicles: VehicleOption[] }) {
+export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: string; vehicles: VehicleOption[]; initialTripId?: string }) {
   const palette = useMapColors();
   const client = useQueryClient();
   const drivers = useQuery({ queryKey: ["trip-drivers"], queryFn: () => api<DriverOption[]>("/admin/drivers", token) });
   const trips = useQuery({ queryKey: ["trips"], queryFn: () => api<MonitoredTrip[]>("/admin/trips", token), refetchInterval: 5000 });
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialTripId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState(false);

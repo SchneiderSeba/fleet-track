@@ -9,6 +9,7 @@ import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
+import { OperationalAlerts } from "./OperationalAlerts";
 import { SimulationCleanup, useSimulationVehicles } from "./SimulationCleanup";
 import { RouteReplay } from "./RouteReplay";
 import { vehicleTimeline, type HistorySource } from "./routeReplay";
@@ -24,8 +25,8 @@ type Attempt = { id: number; start_at: string; end_at: string; status: string; a
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
 type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
 const queryClient = new QueryClient();
-const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours"];
-const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock"];
+const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours", "Alerts"];
+const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock", "alert"];
 const metricLabels = ["Total vehicles", "Vehicles online", "Vehicles offline", "GPS alerts"];
 const metricIcons: IconName[] = ["truck", "wifi", "offline", "alert"];
 const metricColors = ["total", "green", "slate", "amber"];
@@ -394,6 +395,7 @@ const outcomeColors = ["var(--online)", "var(--warn)", "var(--danger)", "var(--m
 
 function ControlRoom({session, signOut}: {session: Session; signOut: () => void}) {
   const [page, setPage] = useState(pages[0]);
+  const [tripTarget,setTripTarget] = useState("");
   const [id, setId] = useState("");
   const [connected, setConnected] = useState(false);
   const client = useQueryClient();
@@ -424,7 +426,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
   const selected = vehicles.find(item => item.id === id);
   const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
   return <div className="shell">
-    <WorkspaceNavigation page={page} session={session} navigate={setPage} signOut={signOut} />
+    <WorkspaceNavigation page={page} session={session} navigate={next=>{setTripTarget("");setPage(next);}} signOut={signOut} />
     <main className="workspace">
       <header className="workspace-head"><div className="workspace-title">
         <span className="workspace-context">Operations</span><span className="workspace-divider" aria-hidden="true">/</span>
@@ -463,8 +465,12 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
         </section>}
         {page === "Simulation" && <Simulation token={session.token} />}
         {page === "Administration" && <Administration token={session.token} />}
+        {page === "Alerts" && <OperationalAlerts token={session.token}
+          hasVehicle={vehicleId=>vehicles.some(item=>item.id===vehicleId&&!item.archived_phone)}
+          openVehicle={vehicleId=>{setId(vehicleId);setPage("Overview");}}
+          openTrip={tripId=>{setTripTarget(tripId);setPage("Trips");}} />}
         {page === "Work hours" && <WorkHours token={session.token} admin />}
-        {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} />}
+        {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} initialTripId={tripTarget} />}
       </div>
     </main>
   </div>;

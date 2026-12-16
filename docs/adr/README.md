@@ -13,3 +13,4 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 - [0006 · Horas de trabajo](0006-work-hours.md)
 - [0007 · Eficiencia del viaje y costes](0007-trip-efficiency.md)
 - [0008 · Vínculo entre teléfono y vehículo](0008-phone-vehicle-links.md)
+- [0009 · Centro de alertas operativas](0009-operational-alerts.md)

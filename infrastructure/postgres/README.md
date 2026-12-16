@@ -34,3 +34,13 @@ V13 agrega `simulator_slots`: registro de origen, generación y estado de retiro
 La migración V15 añade una foto opcional normalizada y un identificador de revisión
 a cada flota, vehículo, dispositivo y usuario existente. Ambos campos son nulos
 para registros sin foto. Borrar el recurso elimina su foto en la misma operación.
+
+### V16: alertas operativas
+
+Los umbrales de `operational_alert_rules` son independientes por organización.
+`operational_incidents` conserva la última observación válida, el primer
+reconocimiento y el motivo de cierre. El índice parcial permite un solo
+incidente abierto por organización, regla y dispositivo o viaje. Una evaluación
+serializada con bloqueo transaccional evita duplicados entre réplicas; el
+historial no bloquea la baja de un activo. La migración no modifica
+viajes ni observaciones GPS existentes.

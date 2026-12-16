@@ -365,3 +365,11 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 .phone-vehicle strong { color:var(--text); }
 
 .phone-heading .eyebrow { text-transform:none; letter-spacing:.08em; }
+
+/* Replay cursor stays on top of route strokes and shows when a position is stale. */
+.replay-cursor { display:grid;place-items:center;border:2px solid #fff;border-radius:50%;
+  color:#fff;background:#12675b;box-shadow:0 1px 5px #000b; }
+.replay-cursor svg { width:20px;height:20px; }
+.replay-cursor--recovered,.replay-cursor--simulated { background:#234f96; }
+.replay-cursor--estimated { background:#78500a; }
+.replay-cursor--last { background:#424650;border-style:dashed; }

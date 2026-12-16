@@ -37,7 +37,8 @@ class TripHistory {
 
     record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan, TripEfficiency.Plan comparison) {}
     record Point(double latitude, double longitude, OffsetDateTime time, double speed,
-                 String provenance, boolean offRoute, boolean signalGap) {}
+                 String provenance, boolean offRoute, boolean signalGap,
+                 boolean simulated, String simulationTrace) {}
     record Stop(OffsetDateTime start, OffsetDateTime end, long seconds) {}
     record Gap(OffsetDateTime start, OffsetDateTime end, String status, JsonNode positions, String reason) {}
     record ReplayAttempt(long id, OffsetDateTime start, OffsetDateTime end, String status,
@@ -92,12 +93,18 @@ class TripHistory {
                 COALESCE(NOT ST_DWithin(t.planned_route::geography,p.point::geography,
                     100 + greatest(0,coalesce(p.accuracy_meters,0))),false) AS off_route,
                 EXISTS (SELECT 1 FROM signal_events s WHERE s.device_id=p.device_id AND s.gps_status='LOST'
-                    AND s.recorded_at>p.preceding AND s.recorded_at<p.recorded_at) AS signal_gap
+                    AND s.recorded_at>p.preceding AND s.recorded_at<p.recorded_at) AS signal_gap,
+                p.device_id ~ '^sim-[0-9]{3}$' AS simulated,
+                CASE WHEN length(trace.value) <= 8192 THEN trace.value END AS simulation_trace
             FROM fixes p JOIN trips t ON t.id=?
+            LEFT JOIN telemetry_inbox i ON p.device_id ~ '^sim-[0-9]{3}$'
+              AND i.device_id=p.device_id AND i.event_id=p.event_id
+            CROSS JOIN LATERAL (VALUES (i.payload->'attributes'->>'fleetRouteTrace')) trace(value)
             ORDER BY p.recorded_at,p.sequence,p.event_id
             """, (row, index) -> new Point(row.getDouble("latitude"),row.getDouble("longitude"),
                 row.getObject("recorded_at",OffsetDateTime.class),row.getDouble("speed_kmh"),
-                row.getString("provenance"),row.getBoolean("off_route"),row.getBoolean("signal_gap")),
+                row.getString("provenance"),row.getBoolean("off_route"),row.getBoolean("signal_gap"),
+                row.getBoolean("simulated"),row.getString("simulation_trace")),
             trip.device(),trip.start(),end,MAX_POINTS+1,id);
         boolean truncated = points.size() > MAX_POINTS;
         points = points.subList(0,Math.min(points.size(),MAX_POINTS));

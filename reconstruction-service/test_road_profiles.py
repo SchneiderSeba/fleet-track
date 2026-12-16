@@ -1,6 +1,6 @@
 import unittest
 
-from app import parse_map, Gap, match
+from app import parse_map, Gap, match, road_graph, route
 
 
 class RoadProfileTest(unittest.TestCase):
@@ -25,6 +25,29 @@ class RoadProfileTest(unittest.TestCase):
         self.assertNotIn(4, car)
         self.assertNotIn(5, car)
         self.assertNotIn(6, truck)
+
+    def test_demo_rejects_barriers_service_lanes_and_areas(self):
+        source = b"""<osm>
+          <node id="1" lat="53.349" lon="-6.260"/><node id="2" lat="53.349" lon="-6.259"/>
+          <node id="3" lat="53.349" lon="-6.258"><tag k="barrier" v="bollard"/></node>
+          <node id="4" lat="53.349" lon="-6.257"/>
+          <way id="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="residential"/></way>
+          <way id="2"><nd ref="1"/><nd ref="3"/><tag k="highway" v="service"/></way>
+          <way id="3"><nd ref="1"/><nd ref="4"/><nd ref="1"/><tag k="highway" v="residential"/><tag k="area" v="yes"/></way>
+        </osm>"""
+        demo = parse_map(source, public_demo=True)
+        self.assertEqual(demo[1][1], [2])
+        self.assertEqual(demo[2][1], [1])
+        self.assertNotIn(3, demo)
+        self.assertNotIn(4, demo)
+
+    def test_demo_seeds_follow_only_directed_edges_in_dublin_snapshot(self):
+        graph = road_graph(public_demo=True)
+        edges = {(point,graph[neighbor][0]) for point,neighbors in graph.values() for neighbor in neighbors}
+        for seed in range(1,101):
+            with self.subTest(seed=seed):
+                path = route(seed)
+                self.assertTrue(all((a,b) in edges for a,b in zip(path,path[1:])))
 
     def test_no_route_is_invented_outside_graph(self):
         gap = Gap(gapId="test", vehicleId="truck", durationSeconds=120, vehicleProfile="TRUCK",

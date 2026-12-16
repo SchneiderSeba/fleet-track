@@ -19,3 +19,7 @@ flowchart LR
 - La migración V3 detuvo la simulación existente y retiró los datos de prueba identificados. El simulador aplica una limpieza única de sus registros de SQLite y dispositivos de demo en Traccar. **Simulation** permite iniciar una nueva ejecución deliberadamente.
 
 Consulta [Compose](../docker-compose.yml) para las direcciones internas y [DataBase.md](../DataBase.md) para el almacenamiento en FleetTrack.
+
+## Geometría de calle en la simulación
+
+Cada muestra conserva la geometría entre muestras como metadato de Traccar: ejecución, ordinal y vértices viales cruzados. El ruido GPS se aplica solo a lo largo de la arista actual, sin retroceder por ella. Durante pérdida GPS se omiten las posiciones y se avanza el ordinal; al recuperar Internet, la cola conserva la misma geometría y los mismos identificadores. Reiniciar crea una ejecución nueva, no una línea entre el fin anterior y el comienzo nuevo.

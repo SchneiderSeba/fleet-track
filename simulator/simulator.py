@@ -72,23 +72,35 @@ class Vehicle:
         self.route = route
         self.index = 0
         self.offset = 0.0
+        self.reported_offset = 0.0
+        self.sample_number = 0
         self.internet_until = 0.0
         self.gps_until = 0.0
         self.gps = "UNKNOWN"
 
-    def advance(self, step):
+    def advance(self, step, drift=0):
+        """Return the true fix, reported fix, heading and all crossed road vertices."""
+        via = []
         while self.index < len(self.route) - 1:
             a, b = self.route[self.index:self.index + 2]
             length = meters(a, b)
             if self.offset + step < length:
                 self.offset += step
-                fraction = self.offset / length
+
+                def point(offset):
+                    fraction = offset / length
+                    return tuple(start + (end - start) * fraction for start, end in zip(a, b))
+
+                # Simulate GPS error along the road without crossing a curb or going backwards.
+                self.reported_offset = min(length, max(self.reported_offset, self.offset + drift))
                 heading = math.degrees(math.atan2((b[1] - a[1]) * 66000, (b[0] - a[0]) * 111195)) % 360
-                return (a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction, heading)
+                return point(self.offset), point(self.reported_offset), heading, via
             step -= max(0, length - self.offset)
-            self.offset = 0
+            self.offset = self.reported_offset = 0
             self.index += 1
-        return (*self.route[-1], 0)
+            via.append(b)
+        end = self.route[-1]
+        return end, end, 0, via
 
 
 class Simulator:
@@ -157,7 +169,11 @@ class Simulator:
         noise = bounded(options, "noiseMeters", 4, 0, 200)
         gps = "LOST" if now < vehicle.gps_until else "DEGRADED" if noise >= 25 else "VALID"
         speed = random.uniform(20, 42) if random.random() > .08 else 0
-        lat, lon, heading = vehicle.advance(speed / 3.6 * interval)
+        if vehicle.index == len(vehicle.route) - 1:
+            speed = 0
+        step = speed / 3.6 * interval
+        (lat, lon), (fix_lat, fix_lon), heading, via = vehicle.advance(step, random.gauss(0, noise) if step else 0)
+        vehicle.sample_number += 1
         recorded_at = timestamp()
         latency = bounded(options, "latencySeconds", 0, 0, 60)
         due = now + random.uniform(0, latency)
@@ -170,8 +186,9 @@ class Simulator:
             if gps != "LOST":
                 self.enqueue(vehicle.id, "position", {
                     "id": vehicle.id, "timestamp": recorded_at, "valid": 1,
-                    "lat": lat + random.gauss(0, noise / 111195),
-                    "lon": lon + random.gauss(0, noise / 66000),
+                    "lat": fix_lat, "lon": fix_lon,
+                    "fleetRouteTrace": json.dumps({"run": self.run_id, "step": vehicle.sample_number,
+                                                   "via": via}, separators=(",", ":")),
                     "speed": speed / 1.852, "bearing": round(heading, 2),
                     "accuracy": noise, "fleetRecovered": int(not online),
                 }, due)

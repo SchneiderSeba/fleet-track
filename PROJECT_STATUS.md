@@ -99,3 +99,8 @@ Verificar captura y permisos en un teléfono físico, incluidos el inicio y la d
 
 - Administración y Driver GPS muestran el mismo nombre abreviado para un teléfono. Un conductor puede enlazar automáticamente su teléfono al único vehículo asignado si no tiene otra fuente. Se conserva el vínculo al volver a entrar, se evita duplicar el vehículo en vivo y no se renombran ni trasladan puntos antiguos. V12 guarda los períodos de asociación; no se modifica Traccar ni se inicia captura al iniciar sesión.
 - Comprobado con Maven, TypeScript/Vite, 13 pruebas de frontend, PostgreSQL/PostGIS y Redis locales. Integración de vínculo y regresiones de recuperación de GPS, fichas y reproductor con posiciones sintéticas, más Chromium móvil y escritorio contra la API local. No sustituye una prueba con GPS físico en producción.
+
+### Corrección: recorridos simulados y marcador de replay
+
+Las simulaciones nuevas conservan las esquinas del grafo vial en la telemetría. Live fleet y Trip history omiten los enlaces sin continuidad verificable; el histórico anterior se conserva. El marcador del replay sigue el trazado disponible y conserva la última posición registrada, etiquetada, en los huecos sin evidencia.
+Verificado con 100 semillas viales de Dublín, pruebas de cola y del timeline, Chromium en ambos temas y APIs locales con PostgreSQL/PostGIS. La evaluación sintética del motor de reconstrucción no cambió.

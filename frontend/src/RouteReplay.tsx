@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
+import { divIcon } from "leaflet";
 import { useMapColors } from "./Theme";
 import { frameAt, gapAt, nextMark, type Coordinate, type ReplayFrame, type Timeline, type ReplacedEstimate } from "./routeReplay";
 
@@ -14,6 +15,7 @@ const kinds = {
   ESTIMATED: "Estimated road path",
   UNKNOWN: "Unknown",
   BETWEEN: "Between GPS fixes",
+  SIMULATED: "Simulated position",
 };
 
 function GeometryFit({ bounds }: { bounds: LatLng[] }) {
@@ -34,7 +36,7 @@ function layerData(model: Timeline, planned: LatLng[]) {
   let previous: keyof typeof lines | undefined;
   for (let index=1;index<model.fixes.length;index++) {
     const a=model.fixes[index-1], b=model.fixes[index];
-    if (b.at===a.at || b.at-a.at>30000 || cut.has(`${a.at}|${b.at}`)) {
+    if (b.at===a.at || (b.at-a.at>30000 && !b.road) || ((a.simulated || b.simulated) && !b.road) || cut.has(`${a.at}|${b.at}`)) {
       running=undefined;
       continue;
     }
@@ -42,37 +44,48 @@ function layerData(model: Timeline, planned: LatLng[]) {
       running=[lng(a)];
       lines[b.kind].push(running);
     }
-    running.push(lng(b));
+    if (b.road) running.push(...b.road.slice(1).map(lng));
+    else running.push(lng(b));
     previous=b.kind;
   }
-  const fixes=model.fixes.map(lng);
+  const fixes=model.fixes.flatMap(fix => fix.road ? fix.road.map(lng) : [lng(fix)]);
   const estimates=model.gaps.flatMap(gap => gap.positions ? [gap.positions.map(lng)] : []);
   return {lines,estimates,bounds:[...planned,...fixes,...estimates.flat()]};
 }
 
 const Layers = memo(function Layers({model, planned, shapes}: {model:Timeline; planned:LatLng[]; shapes:ReturnType<typeof layerData>}) {
   const palette=useMapColors();
-  const boundaries=[model.fixes[0],model.fixes.at(-1)].filter((point,index,all) => point && all.indexOf(point)===index);
+  const isolated = new Set(model.gaps.flatMap(gap => [gap.begin,gap.finish]));
+  const boundaries=model.fixes.filter((point,index,all) => index===0 || index===all.length-1 ||
+    point.simulated && isolated.has(point.at));
   return <>
     <GeometryFit bounds={shapes.bounds} />
     {planned.length>1 && <Polyline positions={planned} pathOptions={{color:palette.planned,dashArray:"6 7",weight:3}} />}
-    <Polyline positions={shapes.lines.CONFIRMED} pathOptions={{color:palette.confirmed,weight:4}} />
-    <Polyline positions={shapes.lines.RECOVERED} pathOptions={{color:palette.recovered,weight:4}} />
-    <Polyline positions={shapes.estimates} pathOptions={{color:palette.estimated,dashArray:"8 8",weight:4}} />
+    <Polyline smoothFactor={0} positions={shapes.lines.CONFIRMED} pathOptions={{color:palette.confirmed,weight:4}} />
+    <Polyline smoothFactor={0} positions={shapes.lines.RECOVERED} pathOptions={{color:palette.recovered,weight:4}} />
+    <Polyline smoothFactor={0} positions={shapes.estimates} pathOptions={{color:palette.estimated,dashArray:"8 8",weight:4}} />
     {boundaries.map((point,index) => point && <CircleMarker key={index} center={lng(point)} radius={4}
       pathOptions={{color:point.kind==="RECOVERED" ? palette.recovered : palette.confirmed}}>
-      <Tooltip>{kinds[point.kind]} · {stamp(point.at)}</Tooltip>
+      <Tooltip>{kinds[point.simulated ? "SIMULATED" : point.kind]} · {stamp(point.at)}</Tooltip>
     </CircleMarker>)}
     {model.fixes.filter(point => point.offRoute).slice(0,200).map((point,index) => <CircleMarker key={index}
       center={lng(point)} radius={5} pathOptions={{color:palette.warning,fillOpacity:.6}}><Tooltip>Off route · {stamp(point.at)}</Tooltip></CircleMarker>)}
   </>;
 });
 
+const cursorIcons = Object.fromEntries([...Object.keys(kinds), "last"].map(kind => [kind, divIcon({
+  className:`replay-cursor replay-cursor--${kind.toLowerCase()}`,
+  html:'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h11v12H7m-4 0H2V5h1m11 4h4l4 4v4h-3m-5 0h1"/><circle cx="6" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>',
+  iconSize:[30,30],
+})]));
+
 function Cursor({frame, archive}: {frame:ReplayFrame; archive?: ReplacedEstimate}) {
   const map=useMap();
   const palette=useMapColors();
   const historical=useMemo(() => archive?.positions.map(lng),[archive]);
-  const latitude=frame.point?.latitude, longitude=frame.point?.longitude;
+  const cursorPoint=frame.point ?? frame.lastFix?.point;
+  const latitude=cursorPoint?.latitude, longitude=cursorPoint?.longitude;
+  const held=Boolean(frame.lastFix && !frame.point);
   useEffect(() => {
     if (historical?.length) map.fitBounds(historical,{padding:[25,25],maxZoom:16,animate:false});
   },[map,historical]);
@@ -80,15 +93,15 @@ function Cursor({frame, archive}: {frame:ReplayFrame; archive?: ReplacedEstimate
     if (latitude==null || longitude==null) return;
     if (!map.getBounds().pad(-.12).contains([latitude,longitude])) map.panTo([latitude,longitude],{animate:false});
   },[map,latitude,longitude]);
-  const color=frame.status==="ESTIMATED" ? palette.estimated : frame.status==="RECOVERED" ? palette.recovered : palette.confirmed;
+  const label=held ? `Last known position · ${stamp(frame.lastFix!.at)}` : kinds[frame.status];
   return <>
     {historical && <Polyline positions={historical} pathOptions={{color:palette.sparse,weight:4,dashArray:"2 8"}}>
       <Tooltip>Replaced estimate · not the current route</Tooltip>
     </Polyline>}
-    {latitude!=null && longitude!=null && <CircleMarker center={[latitude,longitude]} radius={9}
-      pathOptions={{color:palette.outline,fillColor:color,fillOpacity:1,weight:3}}>
-      <Tooltip>{kinds[frame.status]}</Tooltip>
-    </CircleMarker>}
+    {latitude!=null && longitude!=null && <Marker key={held ? "last" : frame.status} position={[latitude,longitude]} title={label} alt={label}
+      icon={cursorIcons[held ? "last" : frame.status]} zIndexOffset={1000}>
+      <Tooltip>{label}</Tooltip>
+    </Marker>}
   </>;
 }
 
@@ -103,6 +116,7 @@ export function RouteReplay({model, planned=noPlanned}: {model:Timeline; planned
   const frame=frameAt(model,at);
   const am=archived===null ? undefined : model.replaced.find(item => item.id===archived);
   const shapes=useMemo(() => layerData(model,planned),[model,planned]);
+  const hasSimulation=useMemo(() => model.fixes.some(point => point.simulated),[model]);
   const span=model.end-model.start;
   const bands=useMemo(() => {
     const result={UNKNOWN:"",ESTIMATED:""};
@@ -175,12 +189,13 @@ export function RouteReplay({model, planned=noPlanned}: {model:Timeline; planned
       <div className="replay-reading" aria-label="Current replay observation">
         <time dateTime={new Date(at).toISOString()}>{stamp(at)}</time>
         <strong className={`status ${frame.status.toLowerCase()}`}>{kinds[frame.status]}</strong>
-        <p>{frame.reason}</p>
+        <p>{frame.reason}{frame.lastFix && <> Showing last known position from {stamp(frame.lastFix.at)}.</>}</p>
         {gap && (frame.status==="UNKNOWN" || frame.status==="ESTIMATED") && <small>{stamp(gap.begin)} to {stamp(gap.finish)}</small>}
       </div>
       <div className="legend" aria-label="Replay legend">
         <span className="status confirmed">Confirmed GPS</span><span className="status recovered">Recovered GPS</span>
         <span className="status estimated">Estimated road path</span><span className="status unknown">Unknown</span>
+        {hasSimulation && <span className="status simulated">Simulated position</span>}
         {planned.length>1 && <span className="status">Planned line</span>}
       </div>
     </>}

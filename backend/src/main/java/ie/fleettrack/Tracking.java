@@ -89,8 +89,13 @@ class Tracking {
         if (!start.isBefore(end)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var positions = db.queryForList("""
             SELECT p.recorded_at,ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.provenance,p.speed_kmh,p.heading,
-              w.device_id || ':' || coalesce(lower(w.period)::text,'unbounded') AS source_window
+              w.device_id || ':' || coalesce(lower(w.period)::text,'unbounded') AS source_window,
+              w.device_id ~ '^sim-[0-9]{3}$' AS simulated,
+              CASE WHEN length(trace.value) <= 8192 THEN trace.value END AS simulation_trace
             FROM vehicle_device_periods w JOIN gps_positions p ON p.device_id=w.device_id AND w.period @> p.recorded_at
+            LEFT JOIN telemetry_inbox i ON w.device_id ~ '^sim-[0-9]{3}$'
+              AND i.device_id=p.device_id AND i.event_id=p.event_id
+            CROSS JOIN LATERAL (VALUES (i.payload->'attributes'->>'fleetRouteTrace')) trace(value)
             WHERE w.organization_id=? AND w.vehicle_id=? AND (lower_inf(w.period) OR p.received_at>=lower(w.period))
               AND p.recorded_at BETWEEN ? AND ?
             ORDER BY p.recorded_at DESC,p.sequence DESC,p.event_id DESC LIMIT 10001

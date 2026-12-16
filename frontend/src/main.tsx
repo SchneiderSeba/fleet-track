@@ -10,13 +10,13 @@ import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
 import { RouteReplay } from "./RouteReplay";
-import { vehicleTimeline } from "./routeReplay";
+import { vehicleTimeline, type HistorySource } from "./routeReplay";
 import { Icon, type IconName } from "./Icon";
 import { ThemeProvider, ThemeToggle, useMapColors } from "./Theme";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
-type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string; source_window?: string };
+type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string } & HistorySource;
 type Vehicle = Point & { id: string; device_id: string | null; device_name?: string; archived_phone?: boolean; has_phone_history?: boolean; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
@@ -29,7 +29,8 @@ const metricLabels = ["Total vehicles", "Vehicles online", "Vehicles offline", "
 const metricIcons: IconName[] = ["truck", "wifi", "offline", "alert"];
 const metricColors = ["total", "green", "slate", "amber"];
 const dublin: [number, number] = [53.3498, -6.2603];
-const position = (point: Point): [number, number] => [point.latitude, point.longitude];
+const positionCoordinates = (point: Pick<Point, "latitude" | "longitude">): [number, number] => [point.latitude, point.longitude];
+const position = positionCoordinates;
 const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const displayStatus = (status: string) => status.charAt(0) + status.slice(1).toLowerCase();
 // Keep marker markup static: vehicle names are rendered by React in tooltips, not interpolated here.
@@ -75,21 +76,21 @@ function Status({ value }: {value: string}) {
   return <span className={"status " + value.toLowerCase()}><i />{displayStatus(value)}</span>;
 }
 
-function MapFocus({ target, history, range = "" }: {target?: Vehicle; history?: History; range?: string}) {
+function MapFocus({ target, history, range = "", roadPoints = [] }: {target?: Vehicle; history?: History; range?: string; roadPoints?: [number, number][]}) {
   const map = useMap();
   const fitted = useRef("");
   const key = target ? target.id + range : "";
   useEffect(() => {
     if (!key) { fitted.current = ""; return; }
     if (fitted.current === key || !history) return;
-    const points = history.positions.map(position);
+    const points = [...history.positions.map(position), ...roadPoints];
     if (points.length) {
       map.fitBounds(points, { padding: [24, 24], maxZoom: 17, animate: false });
     } else if (target?.latitude != null && target.longitude != null) {
       map.setView(position(target), 15, { animate: false });
     }
     fitted.current = key;
-  }, [map, key, target, history]);
+  }, [map, key, target, history, roadPoints]);
   return null;
 }
 
@@ -104,6 +105,11 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
   const signals = history?.signals ?? [];
   let signalIndex = 0;
   let lost = false;
+  const simulation = useMemo(() => history?.positions.some(point =>
+    point.simulated || /^sim-[0-9]{3}:/.test(point.source_window ?? "")) ? vehicleTimeline(
+      history.positions.map(point => ({...point,time:point.recorded_at})), history.reconstructions, history.signals
+    ) : undefined,[history]);
+  const roads = new Map(simulation?.fixes.filter(fix => fix.road).map(fix => [fix.at, fix.road!.map(positionCoordinates)]));
   const lines: Record<string, [number, number][][]> = {};
   measured.slice(1).forEach((point, index) => {
     const previous = measured[index];
@@ -117,20 +123,25 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
       lost = signals[signalIndex++].gps_status === "LOST";
       missing ||= lost;
     }
-    if (previous.source_window !== point.source_window || missing || end - begin > 600000 || gapTimes.some(([a, b]) => a < end && b > begin)) return;
+    if (previous.source_window !== point.source_window || missing || end <= begin) return;
+    const isSimulation = previous.simulated || point.simulated ||
+      [previous,point].some(fix => /^sim-[0-9]{3}:/.test(fix.source_window ?? ""));
+    if (!isSimulation && (end - begin > 600000 || gapTimes.some(([a, b]) => a < end && b > begin))) return;
+    const road = isSimulation ? roads.get(end) : [position(previous),position(point)];
+    if (!road) return;
     const style = end - begin > 20000 ? "BETWEEN" : point.provenance;
     const paths = (lines[style] ??= []);
     const last = paths.at(-1);
-    const startPoint = position(previous);
+    const startPoint = road[0];
     const lastPoint = last?.at(-1);
-    if (last && lastPoint?.[0] === startPoint[0] && lastPoint?.[1] === startPoint[1]) last.push(position(point));
-    else paths.push([startPoint, position(point)]);
+    if (last && lastPoint?.[0] === startPoint[0] && lastPoint?.[1] === startPoint[1]) last.push(...road.slice(1));
+    else paths.push([...road]);
   });
   return <MapContainer center={dublin} zoom={14} scrollWheelZoom={false} zoomControl={false}>
     <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
     <ZoomControl position="bottomright" />
-    <MapFocus target={selected} history={history} range={range} />
-    {Object.entries(lines).map(([style, paths]) => <Polyline key={style} positions={paths}
+    <MapFocus target={selected} history={history} range={range} roadPoints={[...roads.values()].flat()} />
+    {Object.entries(lines).map(([style, paths]) => <Polyline key={style} smoothFactor={0} positions={paths}
       pathOptions={{ color: colors[style] ?? palette.sparse, dashArray: style === "BETWEEN" ? "3 7" : undefined, weight: 5 }} />)}
     {measured.length > 0 && <>
       <CircleMarker center={position(measured[0])} radius={6} pathOptions={{ color: colors.CONFIRMED }}>
@@ -139,9 +150,11 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
       {measured.length > 1 && <CircleMarker center={position(measured[measured.length - 1])} radius={6}
         pathOptions={{ color: palette.finish }}><Tooltip>Last fix · {time(measured[measured.length - 1].recorded_at)}</Tooltip></CircleMarker>}
     </>}
-    {gaps.map(attempt => {
+    {simulation ? simulation.gaps.map(gap => gap.positions &&
+      <Polyline key={gap.begin} smoothFactor={0} positions={gap.positions.map(position)}
+        pathOptions={{color:colors.ESTIMATED,dashArray:"7 9",weight:5}} />) : gaps.map(attempt => {
       const result = resultOf(attempt);
-      return result?.positions.length ? <Polyline key={attempt.id} positions={result.positions.map(position)} pathOptions={{ color: colors.ESTIMATED, dashArray: "7 9", weight: 5 }} /> : null;
+      return result?.positions.length ? <Polyline key={attempt.id} smoothFactor={0} positions={result.positions.map(position)} pathOptions={{ color: colors.ESTIMATED, dashArray: "7 9", weight: 5 }} /> : null;
     })}
     {vehicles.filter(vehicle => vehicle.latitude != null && vehicle.longitude != null).map(vehicle => (
       <Marker key={vehicle.id} position={position(vehicle)} alt={vehicle.name} title={vehicle.name}
@@ -273,7 +286,7 @@ const simulationFields = [
   ["vehicles", "Vehicles", 3, 1, 100, 1], ["intervalSeconds", "GPS interval (seconds)", 4, 1, 60, 1],
   ["simulationSpeed", "Simulation speed", 1, .2, 5, .1], ["gpsFailureSeconds", "GPS outage (seconds)", 22, 1, 900, 1],
   ["internetFailureSeconds", "Internet outage (seconds)", 35, 1, 900, 1], ["failureProbability", "Failure probability", .025, 0, 1, .005],
-  ["noiseMeters", "GPS noise (metres)", 4, 0, 200, 1], ["latencySeconds", "Delivery latency (seconds)", 0, 0, 60, 1],
+  ["noiseMeters", "GPS noise along road (metres)", 4, 0, 200, 1], ["latencySeconds", "Delivery latency (seconds)", 0, 0, 60, 1],
   ["duplicateProbability", "Duplicate probability", 0, 0, 1, .05],
 ] as const;
 

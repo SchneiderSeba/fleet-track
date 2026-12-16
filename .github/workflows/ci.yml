@@ -17,13 +17,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s simulator -p test_road_trace.py
       - run: docker compose up --build -d --wait --wait-timeout 240
       - run: docker compose exec -T reconstruction python - < reconstruction-service/test_road_profiles.py
       - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql
       - run: docker compose exec -T reconstruction python evaluate_replay.py
       - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_replay.sql
+      - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/simulation_road_trace.sql
       - run: |
           docker compose cp tests/integration/phone_gps.py simulator:/tmp/phone_gps.py
+          docker compose cp tests/integration/simulation_road_trace.py simulator:/tmp/simulation_road_trace.py
+          docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 simulator python /tmp/simulation_road_trace.py
           docker compose cp tests/integration/trip_replay.py simulator:/tmp/trip_replay.py
           docker compose cp tests/integration/phone_vehicle_link.py simulator:/tmp/phone_vehicle_link.py
           docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/phone_vehicle_link.py

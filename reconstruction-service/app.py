@@ -29,10 +29,15 @@ def distance(a, b):
     return math.hypot(dx, dy)
 
 
-def parse_map(data, profile="CAR"):
+def parse_map(data, profile="CAR", public_demo=False):
     root = ET.fromstring(data)
     points = {int(n.attrib["id"]): (float(n.attrib["lat"]), float(n.attrib["lon"]))
               for n in root.findall("node")}
+    demo_barriers = {
+        int(node.attrib["id"]) for node in root.findall("node")
+        if any(tag.get("k") == "barrier" and tag.get("v") not in {"no", "entrance"}
+               for tag in node.findall("tag"))
+    } if public_demo else set()
     graph = {}
     vehicle_tag = "hgv" if profile == "TRUCK" else "motorcar"
     restricted = set()
@@ -57,6 +62,8 @@ def parse_map(data, profile="CAR"):
         access = next((tags[key] for key in access_keys if key in tags), "yes")
         if road.removesuffix("_link") not in DRIVABLE or access not in {"yes", "designated", "permissive"}:
             continue
+        if tags.get("area") == "yes" or (public_demo and road == "service"):
+            continue
         if any(key + ":conditional" in tags for key in access_keys):
             continue
         if any(key.startswith(("maxheight", "maxwidth", "maxlength", "maxweight", "maxaxleload")) for key in tags):
@@ -74,7 +81,7 @@ def parse_map(data, profile="CAR"):
             continue
         nodes = [int(n.attrib["ref"]) for n in way.findall("nd")]
         for a, b in zip(nodes, nodes[1:]):
-            if a not in points or b not in points or a == b:
+            if a not in points or b not in points or a == b or a in demo_barriers or b in demo_barriers:
                 continue
             left = graph.setdefault(a, (points[a], set()))[1]
             right = graph.setdefault(b, (points[b], set()))[1]
@@ -87,14 +94,14 @@ def parse_map(data, profile="CAR"):
     return {node: (point, sorted(edges)) for node, (point, edges) in graph.items()}
 
 
-@lru_cache(maxsize=3)
-def road_graph(profile="CAR"):
+@lru_cache(maxsize=4)
+def road_graph(profile="CAR", public_demo=False):
     path = Path(os.getenv("MAP_CACHE", "dublin.osm"))
     if path.exists():
-        return parse_map(path.read_bytes(), profile)
+        return parse_map(path.read_bytes(), profile, public_demo)
     snapshot = Path(__file__).with_name("dublin.osm.gz")
     if snapshot.exists() and not os.getenv("OSM_EXTRACT_URL"):
-        return parse_map(gzip.decompress(snapshot.read_bytes()), profile)
+        return parse_map(gzip.decompress(snapshot.read_bytes()), profile, public_demo)
     url = os.getenv("OSM_EXTRACT_URL", "https://api.openstreetmap.org/api/0.6/map?bbox=" +
                     ",".join(map(str, BOUNDS)))
     request = urllib.request.Request(url, headers={"User-Agent": "FleetTrack-Dublin-MVP/0.1"})
@@ -102,7 +109,7 @@ def road_graph(profile="CAR"):
         data = response.read(25_000_001)
     if len(data) > 25_000_000:
         raise ValueError("OSM extract exceeds configured limit")
-    graph = parse_map(data, profile)
+    graph = parse_map(data, profile, public_demo)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_bytes(data)
@@ -252,7 +259,7 @@ def reconstruct(gap: Gap):
 @app.get("/demo/route")
 def route(seed: int = Query(1, ge=1, le=100)):
     try:
-        graph = road_graph()
+        graph = road_graph(public_demo=True)
     except (OSError, ValueError, ET.ParseError) as error:
         raise HTTPException(503, "Dublin road graph unavailable") from error
     rng = random.Random(seed)

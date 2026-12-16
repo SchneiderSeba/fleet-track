@@ -43,3 +43,5 @@ O ejecuta `python evaluate_replay.py` desde este módulo tras instalar `requirem
 | Dublín sintético | 11 / 12 | 2,03 m | 98,16% | 8,33% |
 
 El error es la diferencia absoluta de distancias. La coincidencia es la longitud compartida de aristas dirigidas dividida por la longitud de su unión. Ambas se calculan solo para los casos reconstruidos; la abstención usa todos los casos. Los valores describen únicamente este conjunto sintético con anclas exactas.
+
+Para `/demo/route`, el grafo de simulación también omite vías de servicio y nodos con barreras de acceso; las superficies etiquetadas como áreas no se usan como calles. Cada paso corresponde a una arista dirigida del extracto. La simulación no depende de un servicio de ruteo externo ni garantiza la vigencia de los datos de OSM.

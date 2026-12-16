@@ -6,7 +6,7 @@ import { RouteReplay } from "./RouteReplay";
 import { timelineOf, type ReplayFix, type ReplayGap, type ReplacedEstimate } from "./routeReplay";
 
 type History = {
-  points: ReplayFix[];
+  points: (ReplayFix & {simulated?: boolean; simulationTrace?: string | null})[];
   gaps: ReplayGap[];
   replacedEstimates?: ReplacedEstimate[];
   stops: { start: string; end: string; seconds: number }[];
@@ -28,7 +28,7 @@ function duration(seconds: number) {
 }
 
 function AssignedReplay({history}: {history:History}) {
-  const timeline=useMemo(() => timelineOf(history.points,history.gaps,history.replacedEstimates),[history]);
+  const timeline=useMemo(() => timelineOf(history.points.map(point => ({...point,simulation_trace:point.simulationTrace})),history.gaps,history.replacedEstimates),[history]);
   const planned=useMemo(() => history.plannedRoute?.coordinates.map(([lon,lat]): [number,number] => [lat,lon]),[history.plannedRoute]);
   return <RouteReplay model={timeline} planned={planned} />;
 }

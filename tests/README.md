@@ -58,3 +58,6 @@ La integración valida un hueco ambiguo sin geometría, inyecta una lectura fict
 ## Vínculo entre teléfono y vehículo
 
 `tests/integration/phone_vehicle_link.py` requiere una pila desechable y acceso interno a Traccar simulado por el endpoint de ingesta del backend. Se ejecuta en CI desde el contenedor simulador, apuntando directamente a `http://backend:8080`. Verifica etiquetas, consulta sin alta, persistencia al iniciar sesión de nuevo, segundo navegador, GPS fijo, asignaciones ambiguas, concurrencia, aislamiento y lecturas antiguas que llegan tarde. Solo inyecta coordenadas sintéticas; no ejecutar contra producción.
+
+`python3 -m unittest discover -s simulator -p test_road_trace.py` verifica el giro entre muestras y la cola durante los cortes de red/GPS. Las pruebas del grafo de reconstrucción recorren 100 semillas de Dublín y verifican sus aristas dirigidas. `npm run test:replay` cubre el avance por esquinas, la ausencia de atajos en el histórico anterior y la posición conocida durante un hueco.
+El fixture `simulation_road_trace.sql` y la prueba `simulation_road_trace.py` comprueban que el historial devuelve el trazo vial de una muestra sintética pasada por la bandeja de telemetría y conserva las lecturas anteriores sin esa geometría.

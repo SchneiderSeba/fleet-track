@@ -4,11 +4,14 @@ export type ReplayGap = { start: string; end: string; status: "UNKNOWN" | "ESTIM
 export type ReplacedEstimate = { id: number; start: string; end: string; positions: Coordinate[]; reason: string; qualityScore?: number | null };
 export type RawAttempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 export type FixKind = "CONFIRMED" | "RECOVERED";
-type Fix = ReplayFix & { at: number; kind: FixKind };
+export type HistorySource = {source_window?: string; simulated?: boolean; simulation_trace?: string | null};
+type HistoryFix = ReplayFix & HistorySource & {road?: Coordinate[]};
+type Fix = HistoryFix & { at: number; kind: FixKind; roadDistances?: number[] };
 type Interval = ReplayGap & { begin: number; finish: number; distances: number[] };
 export type ReplayFrame = {
-  status: FixKind | "ESTIMATED" | "UNKNOWN" | "BETWEEN";
+  status: FixKind | "ESTIMATED" | "UNKNOWN" | "BETWEEN" | "SIMULATED";
   point?: Coordinate;
+  lastFix?: {point: Coordinate; at: number};
   reason: string;
 };
 export type Timeline = {
@@ -56,10 +59,23 @@ function upper<T>(ordered: T[], at: number, time: (value: T) => number) {
   return low;
 }
 
-export function timelineOf(fixes: ReplayFix[], gaps: ReplayGap[], replaced: ReplacedEstimate[] = []): Timeline {
+export function timelineOf(fixes: HistoryFix[], gaps: ReplayGap[], replaced: ReplacedEstimate[] = []): Timeline {
   const points = fixes.filter(p => readCoordinate(p) && Number.isFinite(date(p.time)))
-    .map(p => ({...p, at: date(p.time), kind: fixKind(p.provenance)})).sort((a,b) => a.at - b.at);
-  const intervals = gaps.flatMap(gap => {
+    .map(p => ({...p, at: date(p.time), kind: fixKind(p.provenance), roadDistances: p.road ? distances(p.road) : undefined}))
+    .sort((a,b) => a.at - b.at);
+  const uncovered: ReplayGap[] = [];
+  if (points.some(point => point.simulated)) {
+    const cuts = new Set(gaps.map(gap => `${date(gap.start)}|${date(gap.end)}`));
+    for (let i=1;i<points.length;i++) {
+      const a=points[i-1], b=points[i];
+      if ((!a.simulated && !b.simulated) || a.at===b.at || b.road || cuts.has(`${a.at}|${b.at}`)) continue;
+      b.road = simulationRoad(a,b,simulationTrace(a.simulation_trace),simulationTrace(b.simulation_trace));
+      if (b.road) b.roadDistances = distances(b.road);
+      else uncovered.push({start:a.time,end:b.time,status:"UNKNOWN",positions:null,
+        reason:"No continuous road geometry is recorded for these simulation samples."});
+    }
+  }
+  const intervals = [...gaps,...uncovered].flatMap(gap => {
     const begin = date(gap.start), finish = date(gap.end);
     if (!Number.isFinite(begin) || !Number.isFinite(finish) || begin >= finish) return [];
     const positions = pathOf(gap.positions);
@@ -82,31 +98,41 @@ export function gapAt(model: Timeline, at: number) {
   return gap && at <= gap.finish ? gap : undefined;
 }
 
+function pointAlong(path: Coordinate[], cumulative: number[], progress: number): Coordinate {
+  const target = cumulative.at(-1)! * progress;
+  const i = Math.min(path.length - 1, upper(cumulative, target, d => d));
+  const previous = Math.max(0, i - 1);
+  const a = path[previous], b = path[i];
+  const fraction = (target - cumulative[previous]) / (cumulative[i] - cumulative[previous] || 1);
+  const lonDelta = ((b.longitude - a.longitude + 540) % 360) - 180;
+  return {latitude:a.latitude + fraction * (b.latitude-a.latitude),
+    longitude:((a.longitude + fraction * lonDelta + 540) % 360) - 180};
+}
+
 export function frameAt(model: Timeline, at: number): ReplayFrame {
   const index = upper(model.fixes, at, fix => fix.at);
   const fix = model.fixes[index - 1];
   if (fix?.at === at) return {
-    status:fix.kind, point:fix, reason:fix.kind === "RECOVERED"
-      ? "A real GPS fix delivered after reconnecting." : "A real GPS observation at this time.",
+    status:fix.simulated ? "SIMULATED" : fix.kind, point:fix, reason:fix.simulated
+      ? (fix.kind === "RECOVERED" ? "A simulated GPS sample delivered after reconnecting." : "A recorded simulated GPS sample.")
+      : fix.kind === "RECOVERED" ? "A real GPS fix delivered after reconnecting." : "A real GPS observation at this time.",
   };
   const gap = gapAt(model,at);
-  if (gap?.positions && gap.status === "ESTIMATED") {
-    const path = gap.positions;
-    const length = gap.distances.at(-1) ?? 0;
-    const target = length * (at - gap.begin) / (gap.finish - gap.begin);
-    const i = Math.min(path.length - 1, upper(gap.distances, target, d => d));
-    const a = path[Math.max(0,i - 1)], b = path[i];
-    const fraction = (target - gap.distances[Math.max(0,i - 1)]) /
-      (gap.distances[i] - gap.distances[Math.max(0,i - 1)] || 1);
-    const lonDelta = ((b.longitude - a.longitude + 540) % 360) - 180;
-    return { status:"ESTIMATED", reason:gap.reason,
-      point:{latitude:a.latitude + fraction * (b.latitude-a.latitude),
-        longitude:((a.longitude + fraction * lonDelta + 540) % 360) - 180} };
-  }
-  if (gap) return {status:"UNKNOWN",reason:gap.reason};
+  if (gap?.positions && gap.status === "ESTIMATED") return {
+    status:"ESTIMATED", reason:gap.reason,
+    point:pointAlong(gap.positions,gap.distances,(at-gap.begin)/(gap.finish-gap.begin)),
+  };
+  const lastFix = fix && {point:fix, at:fix.at};
+  if (gap) return {status:"UNKNOWN",reason:gap.reason,lastFix};
   const next = model.fixes[index];
-  if (fix && next && next.at - fix.at <= 30000) return {status:"BETWEEN",reason:"No GPS fix at this instant. Only the recorded fixes are shown."};
-  return {status:"UNKNOWN",reason:"No reliable position is available at this time."};
+  if (fix && next?.road && next.roadDistances) return {
+    status:"SIMULATED", reason:"Interpolated along the recorded simulation road geometry.",
+    point:pointAlong(next.road,next.roadDistances,(at-fix.at)/(next.at-fix.at)),
+  };
+  if (fix && next && next.at - fix.at <= 30000) return {
+    status:"BETWEEN",reason:"No GPS fix at this instant.",lastFix,
+  };
+  return {status:"UNKNOWN",reason:"No reliable position is available at this time.",lastFix};
 }
 
 export function nextMark(model: Timeline, at: number, direction: -1 | 1) {
@@ -128,8 +154,32 @@ function attemptReason(attempt: RawAttempt | undefined, result: EngineResult | u
     : signal ? "GPS signal was lost without an accepted road match." : "No accepted road match between these GPS fixes.");
 }
 
-export function vehicleTimeline(fixes: (ReplayFix & {source_window?:string})[], attempts: RawAttempt[], signals: {recorded_at:string; gps_status:string}[]) {
-  const points = fixes.slice().sort((a,b) => date(a.time)-date(b.time));
+function simulationTrace(value: string | null | undefined) {
+  if (!value || value.length > 8192) return null;
+  try {
+    const trace = JSON.parse(value);
+    if (!trace || typeof trace.run !== "string" || !/^[a-f0-9]{32}$/.test(trace.run) ||
+        !Number.isSafeInteger(trace.step) || trace.step < 1 ||
+        !Array.isArray(trace.via) || trace.via.length > 150) return null;
+    const via = trace.via.map((entry: unknown) => Array.isArray(entry) && entry.length === 2
+      ? {latitude:entry[0],longitude:entry[1]} : null);
+    if (!via.every(readCoordinate)) return null;
+    return {run:trace.run as string, step:trace.step as number, via:via as Coordinate[]};
+  } catch { return null; }
+}
+
+function simulationRoad(a: HistoryFix, b: HistoryFix,
+    before: ReturnType<typeof simulationTrace>, after: ReturnType<typeof simulationTrace>) {
+  if (!a.simulated || !b.simulated || a.source_window !== b.source_window ||
+      !before || !after || before.run !== after.run || before.step + 1 !== after.step) return undefined;
+  return [a,...after.via,b].map(({latitude,longitude}) => ({latitude,longitude}));
+}
+
+export function vehicleTimeline(fixes: HistoryFix[], attempts: RawAttempt[], signals: {recorded_at:string; gps_status:string}[]) {
+  const points = fixes.map(fix => ({...fix,road:undefined as Coordinate[] | undefined,
+    simulated:fix.simulated || /^sim-[0-9]{3}:/.test(fix.source_window ?? "")}))
+    .sort((a,b) => date(a.time)-date(b.time));
+  const traces = points.map(point => point.simulated ? simulationTrace(point.simulation_trace) : null);
   const signalsOrdered = signals.slice().sort((a,b) => date(a.recorded_at)-date(b.recorded_at));
   const active = new Map<string,RawAttempt>();
   const replaced: ReplacedEstimate[] = [];
@@ -163,7 +213,16 @@ export function vehicleTimeline(fixes: (ReplayFix & {source_window?:string})[], 
       return;
     }
     const attempt = active.get(`${begin}|${end}`);
-    if (!missing && end-begin <= 30000 && !attempt) return;
+    if (!missing && (prev.simulated || fix.simulated)) {
+      fix.road = simulationRoad(prev,fix,traces[index],traces[index+1]);
+      if (fix.road) return;
+    }
+    if (!missing && end-begin <= 30000 && !attempt) {
+      if (!prev.simulated && !fix.simulated) return;
+      gaps.push({start:prev.time,end:fix.time,status:"UNKNOWN",positions:null,
+        reason:"No continuous road geometry is recorded for these simulation samples."});
+      return;
+    }
     const result = attempt && parseResult(attempt);
     const path = attempt?.status === "RECONSTRUCTED" ? pathOf(result?.positions) : null;
     gaps.push({start:prev.time,end:fix.time,status:path ? "ESTIMATED" : "UNKNOWN",

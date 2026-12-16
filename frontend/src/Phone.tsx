@@ -1,185 +1,284 @@
+/// <reference types="vite/client" />
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "./api";
 import { DriverTrips } from "./Trips";
 import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
 import { MyFleetProfile } from "./FleetRecords";
+import { clearLegacy, importLegacy, openPhoneDatabase, PhoneOutbox } from "./phoneOutbox";
+import type { GpsFix, Snapshot } from "./phoneOutbox";
+import { pulseDevice, pulseShift, registerPhone as enrollPhone, startShift, syncOutbox } from "./phoneSync";
 
-type Sample = {
-  eventId: string; sequence: number; recordedAt: string; latitude: number; longitude: number;
-  accuracy: number; speed: number | null; heading: number | null; altitude: number | null;
-};
+type Gps = "Paused" | "Waiting for GPS" | "GPS fix available" | "No GPS signal" | "GPS fix stale" | "Location permission denied";
+type Connection = "Offline" | "Network available" | "FleetTrack unavailable" | "Sign-in required";
+const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
-function storageKey(account: string) { return "fleettrack-phone:" + account.toLowerCase(); }
-
-export function Phone({ token, account, signOut }: { token: string; account: string; signOut: () => void }) {
-  const key = storageKey(account);
-  const [busy, setBusy] = useState(false);
-  const shift = useRef<string>();
-  const [active, setActive] = useState(false);
-  const [label, setLabel] = useState("");
-  const [message, setMessage] = useState("Ready to request your location.");
-  const [last, setLast] = useState<Sample>();
-  const [pending, setPending] = useState(0);
-  const [sent, setSent] = useState(0);
+export function Phone({ token, account, signOut }: {token: string; account: string; signOut: () => void}) {
+  const query = useQueryClient();
+  const outbox = useRef<PhoneOutbox>();
   const watch = useRef<number>();
+  const enrolling = useRef<Promise<string>>();
+  const registered = useRef(false);
+  const mounted = useRef(false);
   const lastTimestamp = useRef(0);
-  const browser = useRef("");
-  const sending = useRef(false);
-  const enrolled = useRef(false);
-
-  async function registerPhone() {
-    const id = browser.current;
-    if (!id) throw new Error("Open this page over HTTPS to register your phone.");
-    if (!enrolled.current) {
-      const device = await api<{ label: string }>("/phone/devices/" + id, token, { method: "POST" });
-      enrolled.current = true;
-      setLabel(device.label);
-    }
-    return id;
-  }
-
-  function getQueue(): Sample[] {
-    return JSON.parse(localStorage.getItem(key + ":queue") || "[]") as Sample[];
-  }
+  const kick = useRef<() => void>(() => {});
+  const stopTime = useRef<string>();
+  const operation = useRef(false);
+  const [snapshot,setSnapshot] = useState<Snapshot>();
+  const [active,setActive] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [label,setLabel] = useState("");
+  const [gps,setGps] = useState<Gps>("Paused");
+  const [network,setNetwork] = useState<Connection>(navigator.onLine ? "Network available" : "Offline");
+  const [message,setMessage] = useState("");
+  const [syncIssue,setSyncIssue] = useState("");
+  const [storageFailed,setStorageFailed] = useState(false);
+  const [shellReady,setShellReady] = useState(false);
+  const [last,setLast] = useState<GpsFix>();
 
   function clearWatch() {
     if (watch.current !== undefined) navigator.geolocation.clearWatch(watch.current);
     watch.current = undefined;
   }
 
-  function stop() {
-    if (shift.current) localStorage.setItem(key + ":stop", JSON.stringify({id:shift.current,endedAt:new Date().toISOString()}));
-    clearWatch();
-    setActive(false);
-    setMessage("Capture paused. Pending readings and stop time will sync when connected.");
-    const pendingStop=localStorage.getItem(key + ":stop");
-    if(pendingStop) {
-      const stopped=JSON.parse(pendingStop);
-      void api("/phone/work-hours/"+stopped.id+"/stop",token,{method:"POST",body:JSON.stringify({endedAt:stopped.endedAt})})
-        .then(()=>{if(localStorage.getItem(key + ":stop")===pendingStop) localStorage.removeItem(key + ":stop");})
-        .catch(()=>setMessage("Stop time saved on this phone. Reopen this page online to synchronize it."));
-    }
+  async function refresh() {
+    const current = await outbox.current?.snapshot();
+    if (mounted.current && current) setSnapshot(current);
+    return current;
+  }
+
+  async function registerPhone() {
+    const current = await outbox.current?.snapshot();
+    if (!current) throw new Error("Open this page over HTTPS and enable browser storage.");
+    if (registered.current) return current.browser;
+    enrolling.current ??= enrollPhone(token,current.browser).then(device => {
+      registered.current = true;
+      if (mounted.current) setLabel(device.label);
+      return current.browser;
+    }).finally(() => { enrolling.current = undefined; });
+    return enrolling.current;
   }
 
   useEffect(() => {
-    if (!window.isSecureContext) return;
-    browser.current = localStorage.getItem(key + ":id") ?? crypto.randomUUID();
-    localStorage.setItem(key + ":id", browser.current);
-    setPending(getQueue().length);
+    mounted.current = true;
+    if (!window.isSecureContext || !window.indexedDB) {
+      setStorageFailed(true);
+      setMessage("Open this page over HTTPS in a browser with IndexedDB storage.");
+      return () => { mounted.current = false; };
+    }
     let disposed = false;
-    async function syncWork() {
-      const pendingStop = localStorage.getItem(key + ":stop");
-      try {
-        if (pendingStop) {
-          const stop = JSON.parse(pendingStop);
-          await api("/phone/work-hours/" + stop.id + "/stop",token,{method:"POST",body:JSON.stringify({endedAt:stop.endedAt})});
-          if(localStorage.getItem(key + ":stop")===pendingStop) localStorage.removeItem(key + ":stop");
-          shift.current=undefined;
-        } else if (watch.current !== undefined && shift.current && Date.now()-lastTimestamp.current<60000) {
-          await api("/phone/work-hours/" + shift.current + "/pulse",token,{method:"POST"});
-        }
-      } catch { if(!disposed) setMessage("Work hours sync pending. Reconnect to save your stop time."); }
-    }
-    const workTimer=window.setInterval(syncWork,15000);
-    void syncWork();
-    async function flush() {
-      if (disposed || sending.current || !navigator.onLine || !getQueue().length) return;
-      sending.current = true;
-      try {
-        const path = "/phone/devices/" + browser.current;
-        if (!enrolled.current) {
-          const device = await api<{ label: string }>(path, token, { method: "POST" });
-          enrolled.current = true;
-          if (!disposed) setLabel(device.label);
-        }
-        for (const sample of getQueue().slice(0, 10)) {
-          const result = await api<{ committed: boolean }>(path + "/positions", token,
-            { method: "POST", body: JSON.stringify(sample) });
-          if (result.committed) {
-            const remaining = getQueue().filter(item => item.eventId !== sample.eventId);
-            localStorage.setItem(key + ":queue", JSON.stringify(remaining));
-            if (!disposed) { setPending(remaining.length); setSent(value => value + 1); }
-          }
-        }
-      } catch {
-        if (!disposed) setMessage("Waiting for FleetTrack. Pending readings are saved on this phone.");
-      } finally {
-        sending.current = false;
-      }
-    }
-    const timer = window.setInterval(flush, 1500);
-    window.addEventListener("online", flush);
-    void flush();
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-      window.clearInterval(workTimer);
-      window.removeEventListener("online", flush);
-      clearWatch();
-    };
-  }, [key, token]);
+    let db: IDBDatabase | undefined;
+    let running = false;
+    let retryAt = 0;
+    let failures = 0;
+    let nextPulse = 0;
 
-  async function start() {
-    if (!window.isSecureContext || !navigator.geolocation) {
-      setMessage("Open this page over HTTPS in a browser with location access.");
-      return;
+    function issue(error: unknown) {
+      if (disposed) return;
+      const auth = error instanceof ApiError && [401,403].includes(error.status);
+      const lost = !navigator.onLine;
+      setNetwork(lost ? "Offline" : auth ? "Sign-in required" : "FleetTrack unavailable");
+      setSyncIssue(auth ? "Sign in again on this phone to sync its saved records."
+        : lost ? "" : "Saved records will retry when FleetTrack can be reached.");
     }
-    if (watch.current !== undefined) return;
-    if (localStorage.getItem(key + ":stop")) { setMessage("Reconnect and wait for your previous stop time to sync."); return; }
+
+    async function flush() {
+      const current = outbox.current;
+      if (disposed || !current || running || !navigator.onLine || Date.now() < retryAt) return;
+      running = true;
+      try {
+        const before = await current.snapshot();
+        if (before.pendingPositions || before.pendingSignals || before.stop) {
+          const result = await syncOutbox(current,token,registerPhone);
+          if (disposed) return;
+          const after = await refresh();
+          if (before.stop && !after?.stop) void query.invalidateQueries({queryKey:["work-hours",false]});
+          setSyncIssue(result.closureError ? "Shift closure is still saved here. Verify this phone’s date and time or ask an administrator."
+            : result.waiting ? "Waiting for the server to confirm the saved readings." : "");
+          // Unconfirmed positions are retried; they are never removed on a 200 without committed=true.
+          if (result.waiting || result.closureError) retryAt = Date.now() + 4000;
+        }
+        if (disposed) return;
+        if (watch.current !== undefined && before.shift && !before.stop && Date.now() >= nextPulse) {
+          nextPulse = Date.now() + 10_000;
+          // A phone can have Internet even when it cannot read GPS.
+          await pulseShift(token,before.shift);
+          const browser = await registerPhone();
+          const after = await current.snapshot();
+          await pulseDevice(token,browser,after.pendingPositions + after.pendingSignals === 0);
+        }
+        if (!disposed) setNetwork(navigator.onLine ? "Network available" : "Offline");
+        failures = 0;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) registered.current = false;
+        retryAt = Date.now() + Math.min(60_000,1500 * 2 ** Math.min(++failures,6)) + Math.random()*500;
+        issue(error);
+      } finally { running = false; }
+    }
+
+    const online = () => { if (!disposed) {setNetwork("Network available"); retryAt = 0; void flush();} };
+    const offline = () => { if (!disposed) setNetwork("Offline"); };
+    kick.current = () => {retryAt = 0;void flush();};
+    const timer = window.setInterval(() => {
+      if (watch.current !== undefined && lastTimestamp.current && Date.now()-lastTimestamp.current > 20_000) {
+        setGps(current => current === "GPS fix available" ? "GPS fix stale" : current);
+      }
+      void flush();
+    },1500);
+    window.addEventListener("online",online);
+    window.addEventListener("offline",offline);
+    if ("serviceWorker" in navigator && import.meta.env.PROD) {
+      void navigator.serviceWorker.register("/driver-sw.js",{scope:"/driver",updateViaCache:"none"})
+        .then(() => navigator.serviceWorker.ready)
+        .then(() => {if (!disposed) setShellReady(true);})
+        .catch(() => { /* The outbox still works; an offline reload may require a connection. */ });
+    }
+
+    async function restore() {
+      db = await openPhoneDatabase();
+      if (disposed) { db.close(); return; }
+      const queue = new PhoneOutbox(db,account);
+      let legacy;
+      try { legacy = importLegacy(localStorage,account); }
+      catch (error) {
+        // If a former queue is unreadable, keep it intact and surface the problem.
+        if (error instanceof SyntaxError || error instanceof Error && error.name !== "SecurityError") throw error;
+      }
+      await queue.initialize(legacy);
+      if (disposed) return;
+      outbox.current = queue;
+      if (legacy) {
+        try {clearLegacy(localStorage,account);} catch { /* Imported records are already durable. */ }
+      }
+      await refresh();
+      void flush();
+    }
+    void restore().catch(error => {
+      if (!disposed) {setStorageFailed(true);setMessage(errorText(error));}
+    });
+    return () => {
+      disposed = true; mounted.current = false; outbox.current = undefined; kick.current = () => {};
+      clearWatch(); db?.close();
+      window.clearInterval(timer);
+      window.removeEventListener("online",online);
+      window.removeEventListener("offline",offline);
+    };
+  },[account,token]);
+
+  async function stop() {
+    const current = outbox.current;
+    if (!current || operation.current) return;
+    operation.current = true;
+    clearWatch();
+    setActive(false);
+    setGps("Paused");
     setBusy(true);
     try {
-      const requestId=localStorage.getItem(key + ":shift-request") ?? crypto.randomUUID();
-      localStorage.setItem(key + ":shift-request",requestId);
-      const work=await api<{id:string;ended_at:string|null}>("/phone/work-hours/start",token,{method:"POST",body:JSON.stringify({id:requestId})});
-      localStorage.removeItem(key + ":shift-request");
-      if(work.ended_at) { setMessage("Previous shift is closed. Press Start again to open a new shift."); return; }
-      shift.current=work.id;
-    } catch(e) { setMessage((e as Error).message); return; }
-    finally { setBusy(false); }
-    setActive(true);
-    setMessage("Waiting for a GPS fix…");
-    watch.current = navigator.geolocation.watchPosition(position => {
-      if (position.timestamp - lastTimestamp.current < 3000) return;
-      lastTimestamp.current = position.timestamp;
-      const { latitude, longitude, accuracy, speed, heading, altitude } = position.coords;
-      try {
-        const sequence = Number(localStorage.getItem(key + ":sequence") || 0) + 1;
-        const sample = { eventId: crypto.randomUUID(), sequence,
-          recordedAt: new Date(position.timestamp).toISOString(),
-          latitude, longitude, accuracy, speed, heading, altitude };
-        const queue = getQueue();
-        if (queue.length >= 10000) { stop(); setMessage("Local queue is full. Reconnect before resuming."); return; }
-        queue.push(sample);
-        localStorage.setItem(key + ":queue", JSON.stringify(queue));
-        localStorage.setItem(key + ":sequence", String(sequence));
-        setPending(queue.length);
-        setLast(sample);
-        setMessage(navigator.onLine ? "Capturing location" : "Offline. Saving readings on this phone.");
-      } catch {
-        stop();
-        setMessage("This browser could not save the position. Check available storage.");
+      stopTime.current ??= new Date().toISOString();
+      await current.enqueueStop(stopTime.current);
+      stopTime.current = undefined;
+      await refresh();
+      if (mounted.current) {setMessage("");kick.current();}
+    } catch (error) {
+      if (mounted.current) setMessage("Could not save your stop time here. Keep this page open and try End shift again: " + errorText(error));
+    } finally {operation.current = false; if (mounted.current) setBusy(false);}
+  }
+
+  async function start() {
+    const current = outbox.current;
+    if (!current || operation.current || watch.current !== undefined) return;
+    if (!navigator.geolocation) {setMessage("This browser does not support GPS location.");return;}
+    operation.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const saved = await current.snapshot();
+      if (saved.stop) throw new Error("Sync your pending shift closure before starting again.");
+      if (!saved.shift) {
+        if (!navigator.onLine) throw new Error("Connect to the Internet to open or resume a shift.");
+        const id = await current.startId();
+        await refresh();
+        const opened = await startShift(token,id);
+        if (!await current.markStarted(id,opened.id,opened.ended_at !== null)) {
+          await refresh();
+          throw new Error("The shift is already closed or changed. Reopen this page to refresh its state.");
+        }
       }
-    }, error => {
-      if (error.code === error.PERMISSION_DENIED) {
-        stop();
-        setMessage("Location permission denied. Enable location for this site and try again.");
-      } else {
-        setMessage("Waiting for the phone to get a GPS fix.");
-      }
-    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+      if (!mounted.current) return;
+      await refresh();
+      if (!mounted.current) return;
+      setActive(true);
+      setGps("Waiting for GPS");
+      lastTimestamp.current = 0;
+      watch.current = navigator.geolocation.watchPosition(position => {
+        if (!mounted.current || watch.current === undefined) return;
+        if (position.timestamp - lastTimestamp.current < 3000) return;
+        lastTimestamp.current = position.timestamp;
+        const {latitude,longitude,accuracy,speed,heading,altitude} = position.coords;
+        const fix = {latitude,longitude,accuracy,recordedAt:new Date(position.timestamp).toISOString(),
+          speed: speed != null && Number.isFinite(speed) && speed >= 0 ? speed : null,
+          heading: heading != null && Number.isFinite(heading) && heading >= 0 ? heading : null,
+          altitude: altitude != null && Number.isFinite(altitude) ? altitude : null};
+        void current.enqueuePosition(fix).then(savedFix => {
+          if (!mounted.current || savedFix === null) return;
+          if (!savedFix) {
+            clearWatch(); setActive(false); setGps("Paused");
+            setMessage("This shift is no longer available for capture on this tab.");
+            return refresh();
+          }
+          setGps("GPS fix available");
+          setLast(fix);
+          return refresh();
+        }).catch(error => {
+          if (!mounted.current) return;
+          clearWatch(); setActive(false); setGps("Paused");
+          setMessage("Capture paused to protect saved data. " + errorText(error));
+        });
+      }, failure => {
+        if (!mounted.current || watch.current === undefined) return;
+        if (failure.code === failure.PERMISSION_DENIED) {
+          clearWatch(); setActive(false); setGps("Location permission denied");
+          setMessage("Allow location access to resume, or end the shift.");
+        } else {
+          setGps("No GPS signal");
+          void current.recordLoss(new Date().toISOString()).then(refresh).catch(error => {
+            if (mounted.current) setMessage("Could not save GPS loss: " + errorText(error));
+          });
+        }
+      },{enableHighAccuracy:true,maximumAge:1000,timeout:15_000});
+      kick.current();
+    } catch (error) {
+      if (mounted.current) setMessage(errorText(error));
+    } finally {operation.current = false;if (mounted.current) setBusy(false);}
   }
 
   return <main className="phone-page">
     <div className="phone-card">
-      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong><button className="quiet with-icon" onClick={() => { clearWatch(); signOut(); }}><Icon name="logout" />Sign out</button></header>
+      <header><span className="brand-mark"><Icon name="navigation" /></span><strong>FleetTrack</strong>
+        <button className="quiet with-icon" onClick={() => {clearWatch();signOut();}}><Icon name="logout" />Sign out</button></header>
       <h1>Driver GPS</h1>
-      <p>Share this phone’s location with your fleet. Keep this page open and the screen awake while testing.</p>
-      <div className="phone-status" role="status"><strong>{label || "This phone"}</strong><span>{message}</span></div>
-      {last && <p className="coordinates">{last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
-      <div className="phone-stats"><div><strong>{sent}</strong><span>Confirmed</span></div><div><strong>{pending}</strong><span>On this phone</span></div></div>
-      {active ? <button className="primary" onClick={stop}>Stop sharing</button> : <button className="primary" disabled={busy} onClick={() => void start()}>Start sharing GPS</button>}
-      <p>Closing this page pauses GPS but keeps your shift open. Resume sharing, then use Stop sharing to end it.</p>
+      <p>Keep this page in the foreground while sharing. This browser does not record GPS with the app closed.</p>
+      <div className="phone-status" role="status"><strong>{label || "This phone"}</strong>
+        <span>Connection: {network}</span><span>GPS: {gps}</span>
+        {snapshot?.stop && <span>Shift closure pending sync</span>}
+        {syncIssue && <span>{syncIssue}</span>}{message && <span>{message}</span>}
+      </div>
+      {last && <p className="coordinates">Last saved fix: {last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
+      <div className="phone-stats"><div><strong>{snapshot?.confirmed ?? 0}</strong><span>Confirmed readings</span></div>
+        <div><strong>{snapshot?.pendingPositions ?? 0}</strong><span>Readings on this phone</span></div></div>
+      {!!snapshot?.pendingSignals && <p>GPS events awaiting sync: {snapshot.pendingSignals}</p>}
+      {!!snapshot?.rejected && <p className="error">Rejected GPS entries kept on this phone: {snapshot.rejected}. Contact an administrator.</p>}
+      {snapshot && !snapshot.stop && <>
+        {!active && <button className="primary" disabled={busy || storageFailed} onClick={() => void start()}>
+          {snapshot.shift || snapshot.startRequest ? "Resume sharing GPS" : "Start sharing GPS"}</button>}
+        {snapshot.shift && <button className={active ? "primary" : "secondary"} disabled={busy} onClick={() => void stop()}>
+          {active ? "Stop sharing" : "End shift"}</button>}
+      </>}
+      {(snapshot?.stop || !!snapshot?.pendingPositions || !!snapshot?.pendingSignals) && navigator.onLine &&
+        <button className="secondary" onClick={() => kick.current()}>Sync now</button>}
+      <p>{shellReady ? "This page is ready to reopen offline." : "Open this page while online before you need offline access."}
+        {" "}Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records.</p>
       <MyFleetProfile token={token} />
       <WorkHours token={token} />
       <DriverTrips token={token} registerPhone={registerPhone} />

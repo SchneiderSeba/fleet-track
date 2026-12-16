@@ -18,6 +18,7 @@
 
 - Ejecuta las pruebas del componente y los escenarios de integración afectados. Para cambios de resiliencia, prueba reinicios, duplicados, entregas tardías y fallos simultáneos de Internet y GPS. Para permisos, prueba acceso cruzado entre organizaciones.
 - Actualiza [PROJECT_STATUS.md](PROJECT_STATUS.md) con tareas completadas, pruebas ejecutadas, pendientes y bloqueos. Actualiza el README cuando cambien los pasos de instalación o de demo. Registra las decisiones arquitectónicas con sus consecuencias y evidencias.
+- En el mismo cambio, registra toda modificación de funcionamiento en el `README.md` de cada módulo afectado, aunque también actualices el README raíz, el TODO o el estado del proyecto.
 - Marca las funcionalidades como completadas tras implementarlas y verificarlas. Mantén cambios y commits incrementales.
 
 <!-- context7 -->

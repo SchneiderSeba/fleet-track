@@ -24,3 +24,9 @@ Ejecuta contra un entorno de prueba. Con `FLEET_TEST_CROSS_ORG=1` y la segunda o
 
 `python3 tests/integration/trip_efficiency.py` verifica las comparaciones de viajes, las jornadas solapadas, la separación de costes, el avance y los permisos.
 Carga antes `tests/integration/trip_organizations.sql` y `tests/integration/trip_efficiency.sql` en la base de pruebas; CI lo realiza automáticamente. No ejecutes estas semillas en producción.
+
+## Recuperación móvil
+
+`cd frontend && npm run test:phone` prueba IndexedDB, recarga, nueva sesión, reintentos, borrado tras confirmación y caché offline del shell con dobles de navegador y red. `python3 tests/integration/phone_recovery.py` verifica señales GPS idempotentes, conectividad independiente, aislamiento y reintentos de cierre de jornada en el backend. CI ejecuta ambas suites en el entorno de pruebas.
+
+Validación física pendiente: carga `/driver` online en un móvil de prueba, abre una jornada sintética, corta Internet con la pantalla activa y captura varias lecturas. Recarga sin conexión y finaliza la jornada, luego reconecta y comprueba que las lecturas y la hora original de cierre aparecen una sola vez. En una segunda prueba corta el GPS sin cortar Internet: debe quedar un hueco, no un trayecto medido. No uses ubicaciones sensibles ni jornadas reales.

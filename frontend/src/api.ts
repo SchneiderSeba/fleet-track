@@ -1,3 +1,7 @@
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
+
 export async function api<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -6,7 +10,7 @@ export async function api<T>(path: string, token?: string, init?: RequestInit): 
   if (!response.ok) {
     const problem = response.headers.get("content-type")?.includes("application/problem+json")
       ? await response.json().catch(() => undefined) : undefined;
-    throw new Error(response.status === 401 ? "Sign-in required. Check your credentials." :
+    throw new ApiError(response.status,response.status === 401 ? "Sign-in required. Check your credentials." :
       problem?.detail || (response.status === 413 ? "The attachment is too large." : `Request failed (${response.status})`));
   }
   const body = await response.text();

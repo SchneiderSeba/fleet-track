@@ -52,7 +52,7 @@ class WorkHours {
         if(body.id()==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return tx.execute(status -> {
             db.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Long.class,uid(jwt));
-            var existing=db.queryForList("SELECT * FROM work_shifts WHERE user_id=? AND (ended_at IS NULL OR id=?) ORDER BY started_at DESC",uid(jwt),body.id());
+            var existing=db.queryForList("SELECT * FROM work_shifts WHERE user_id=? AND organization_id=? AND (ended_at IS NULL OR id=?) ORDER BY (id=?) DESC",uid(jwt),jwt.getClaimAsString("org"),body.id(),body.id());
             if(!existing.isEmpty()) return existing.getFirst();
             if(db.queryForObject("SELECT count(*) FROM work_shifts WHERE id=?",Long.class,body.id())>0) throw new ResponseStatusException(HttpStatus.CONFLICT);
             db.update("INSERT INTO work_shifts(id,organization_id,user_id) VALUES(?,?,?)",body.id(),jwt.getClaimAsString("org"),uid(jwt));

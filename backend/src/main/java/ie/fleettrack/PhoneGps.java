@@ -74,8 +74,7 @@ class PhoneGps {
     Map<String,Boolean> position(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID browser,
         @RequestBody Sample sample) {
         String id = device(jwt, browser);
-        if (db.queryForObject("SELECT count(*) FROM devices WHERE id=? AND organization_id=?",Long.class,
-            id, jwt.getClaimAsString("org")) == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        requireOwnDevice(jwt,id);
         if (sample.eventId() == null || sample.recordedAt() == null || sample.sequence() < 0
             || sample.recordedAt().isAfter(OffsetDateTime.now().plusMinutes(2))
             || !(Math.abs(sample.latitude()) <= 90 && Math.abs(sample.longitude()) <= 180)
@@ -106,8 +105,45 @@ class PhoneGps {
         }
         db.update("""
             INSERT INTO device_heartbeat VALUES (?,true,now()) ON CONFLICT(device_id)
-            DO UPDATE SET synced=true,received_at=excluded.received_at
+            DO UPDATE SET received_at=excluded.received_at
             """, id);
         return Map.of("committed",committed);
+    }
+
+    record Signal(UUID eventId, OffsetDateTime recordedAt, String status) {}
+    record Heartbeat(Boolean synced) {}
+
+    @PostMapping("/devices/{browser}/signal-events")
+    Map<String,Boolean> signal(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID browser,@RequestBody Signal signal) {
+        String id = device(jwt,browser);
+        requireOwnDevice(jwt,id);
+        if (signal.eventId() == null || signal.recordedAt() == null
+            || signal.recordedAt().isAfter(OffsetDateTime.now().plusMinutes(2))
+            || !("LOST".equals(signal.status()) || "VALID".equals(signal.status()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid GPS signal event");
+        }
+        db.update("""
+            INSERT INTO signal_events(device_id,event_id,recorded_at,gps_status)
+            VALUES (?,?,?,?) ON CONFLICT(device_id,event_id) DO NOTHING
+            """,id,signal.eventId().toString(),signal.recordedAt(),signal.status());
+        return Map.of("committed",true);
+    }
+
+    @PostMapping("/devices/{browser}/heartbeat")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void heartbeat(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID browser,@RequestBody Heartbeat heartbeat) {
+        String id = device(jwt,browser);
+        requireOwnDevice(jwt,id);
+        if (heartbeat.synced() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        db.update("""
+            INSERT INTO device_heartbeat(device_id,synced,received_at) VALUES (?,?,now()) ON CONFLICT(device_id)
+            DO UPDATE SET synced=excluded.synced,received_at=excluded.received_at
+            """,id,heartbeat.synced());
+    }
+
+    private void requireOwnDevice(Jwt jwt,String id) {
+        if (!Boolean.TRUE.equals(db.queryForObject(
+            "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND organization_id=?)",Boolean.class,
+            id,jwt.getClaimAsString("org")))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 }

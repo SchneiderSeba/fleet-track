@@ -23,4 +23,5 @@
 - Punto 3 implementado: jornadas por usuario DRIVER, interrupciones, consulta propia y correcciones auditadas de ADMIN. Ver [ADR 0006](docs/adr/0006-work-hours.md) para funcionamiento y límites.
 - Punto 4 completado: ficha del empleado, licencias y vencimientos, documentos privados, permisos de vehículo y consulta de vehículos asignados. Ver [gestión de flota](README.md#ficha-del-empleado-y-administración-de-flota).
 - Punto 5 completado: comparación de distancia, duración y paradas; costes estimados y registrados por viaje y kilómetro; avance temporal del conductor. Ver [ADR 0007](docs/adr/0007-trip-efficiency.md).
-- Puntos 6 a 10 propuestos y pendientes.
+- Punto 6 implementado y verificado con pruebas automatizadas: cola persistente, recarga offline, reintentos y estados separados. Falta la [prueba de cierre en un teléfono físico](tests/README.md#recuperación-móvil).
+- Puntos 7 a 10 pendientes.

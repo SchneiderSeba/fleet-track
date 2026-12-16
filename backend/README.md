@@ -6,7 +6,7 @@ Spring Boot coordina la autenticación, el registro de dispositivos, la recepci�
 | --- | --- |
 | [FleetTrack.java](src/main/java/ie/fleettrack/FleetTrack.java) | Arranque y activación de tareas programadas |
 | [Auth.java](src/main/java/ie/fleettrack/Auth.java) | Inicio de sesión, verificación de contraseña, emisión y validación de JWT y permisos por rol |
-| [PhoneGps.java](src/main/java/ie/fleettrack/PhoneGps.java) | Registra el teléfono en FleetTrack y Traccar, remite las lecturas por OsmAnd y consulta su confirmación |
+| [PhoneGps.java](src/main/java/ie/fleettrack/PhoneGps.java) | Registra el teléfono, confirma lecturas vía Traccar y guarda los estados GPS y de sincronización |
 | [Telemetry.java](src/main/java/ie/fleettrack/Telemetry.java) | Recibe el reenvío de Traccar, guarda eventos, procesa pendientes y confirma eventos del simulador |
 | [Tracking.java](src/main/java/ie/fleettrack/Tracking.java) | Estado de dispositivos, historial, analítica, configuración de simulación y coordinación de reconstrucciones |
 | [Trips.java](src/main/java/ie/fleettrack/Trips.java) | Asigna viajes y guarda salida, llegada y dispositivo GPS de seguimiento |
@@ -43,6 +43,12 @@ El procesador deduplica por dispositivo y evento. Guarda el punto y marca la ent
 
 Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](../docker-compose.yml) y la [prueba de integración GPS](../tests/README.md).
 
+## Recuperación de telemetría móvil
+
+- `POST /api/phone/devices/{browser}/positions` confirma `committed: true` solo cuando el punto ya existe en PostgreSQL. Reintentar el mismo `eventId` conserva la deduplicación del flujo Traccar.
+- `POST /api/phone/devices/{browser}/signal-events` guarda transiciones `LOST` / `VALID` sin asumir coordenadas. Responde `committed: true` tras persistir o reconocer el mismo evento. Rechaza estados inválidos y dispositivos de otra cuenta.
+- `POST /api/phone/devices/{browser}/heartbeat` recibe `synced` para mostrar que el teléfono sigue enviando su cola o que ya ha terminado. Una lectura aislada actualiza la última conexión, pero no cambia un estado de sincronización anunciado como pendiente. El pulso de conectividad no requiere un punto GPS.
+
 ## Horas de trabajo
 
-WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y stop) y /api/admin/work-hours (consulta de organización y PUT por ID con corrección auditada). Véase [ADR 0006](../docs/adr/0006-work-hours.md).
+WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y stop) y /api/admin/work-hours (consulta de organización y PUT por ID con corrección auditada). La reapertura o el reintento con el mismo identificador devuelve esa jornada incluso si ya está cerrada y existe una jornada posterior. El cierre reintentado es idempotente y se aplica solo al identificador de la jornada autenticada. Véase [ADR 0006](../docs/adr/0006-work-hours.md).

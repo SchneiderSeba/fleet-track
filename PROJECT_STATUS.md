@@ -36,6 +36,12 @@ Estado · Implementación inicial y pruebas de integración
 - Se conservaron por separado la distancia medida y estimada. Los vacíos de GPS no inflan el recorrido, y el coste registrado por kilómetro no se muestra con cobertura parcial.
 - Verificado localmente: compilación de frontend y backend, V9 sobre PostgreSQL/PostGIS, integración de eficiencia con datos sintéticos, aislamiento entre organizaciones y regresiones de fichas de empleo y jornadas. Esto no sustituye la validación con GPS físico.
 
+## Recuperación fiable del GPS móvil (punto 6)
+
+- Driver GPS guarda posiciones, transiciones de señal, estado de jornada y cierres en una cola de IndexedDB por cuenta. La carga inicial online prepara la reapertura offline de la página pública; las solicitudes y credenciales siguen fuera de la caché. Los eventos solo se retiran tras confirmación, y conectividad y GPS se muestran por separado.
+- Verificado con pruebas automatizadas de restauración, privacidad de la caché, reintentos, deduplicación y aislamiento; frontend y backend compilados. Integración local de señales y horas con PostgreSQL/PostGIS y Redis, usando un doble de Traccar para el alta del dispositivo.
+- Falta el escenario de cierre con un teléfono físico; no implica captura en segundo plano. Ver [prueba manual](tests/README.md#recuperación-móvil).
+
 ## Pendiente
 
 | Fase | Estado |

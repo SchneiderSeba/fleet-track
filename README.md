@@ -51,6 +51,8 @@ En Railway, usa `driver@fleettrack.local` para enviar GPS y `admin@fleettrack.lo
 3. En el dashboard, busca **Driver phone**. **Confirmed** en la página móvil cuenta las lecturas confirmadas por FleetTrack. **On this phone** cuenta las lecturas pendientes en el navegador.
 4. Toca **Stop sharing** al acabar. Las lecturas que ya están en cola siguen sincronizándose mientras la página permanezca abierta.
 
+Para probar recuperación, abre Driver GPS online hasta que indique que se puede reabrir sin conexión. Puedes recargar y luego reanudar manualmente la captura o cerrar una jornada ya conocida. Usa la misma cuenta en el mismo navegador para recuperar pendientes. Sigue el [procedimiento de prueba móvil](tests/README.md#recuperación-móvil) y consulta el [README del frontend](frontend/README.md#recuperar-datos-después-de-un-corte).
+
 El GPS web depende de un contexto seguro. `http://localhost:3000/driver` sirve para comprobar la interfaz en el mismo ordenador. El móvil debe abrir la URL HTTPS de Railway. La creación del dispositivo exige iniciar sesión y cada navegador registra su propia identidad.
 
 ## Planificar y seguir un viaje

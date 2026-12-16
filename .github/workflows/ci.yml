@@ -1,6 +1,17 @@
 name: FleetTrack CI
 on: [push, pull_request]
 jobs:
+  phone-browser-storage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run test:phone && npm run build
+        working-directory: frontend
   phone-gps:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -20,6 +31,9 @@ jobs:
           FLEET_TEST_CROSS_ORG: '1'
       - run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_efficiency.sql
       - run: python3 tests/integration/trip_efficiency.py
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
+      - run: python3 tests/integration/phone_recovery.py
         env:
           FLEET_TEST_CROSS_ORG: '1'
       - if: failure()

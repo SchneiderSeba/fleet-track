@@ -138,7 +138,7 @@ class Administration {
             String.class,org,userId);
         if (existingRoles.contains("DRIVER") && "ADMIN".equals(user.role()) && Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (SELECT 1 FROM vehicles WHERE organization_id=? AND driver_user_id=?)
-                OR EXISTS (SELECT 1 FROM trips WHERE organization_id=? AND driver_user_id=? AND arrived_at IS NULL)
+                OR EXISTS (SELECT 1 FROM trips WHERE organization_id=? AND driver_user_id=? AND arrived_at IS NULL AND cancelled_at IS NULL)
                 OR EXISTS (SELECT 1 FROM work_shifts WHERE organization_id=? AND user_id=? AND ended_at IS NULL)
                 OR EXISTS (SELECT 1 FROM fleet_records WHERE organization_id=? AND user_id=?)
             """, Boolean.class,org,userId,org,userId,org,userId,org,userId))) {

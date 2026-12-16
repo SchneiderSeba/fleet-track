@@ -48,6 +48,13 @@ Estado · Implementación inicial y pruebas de integración
 - Los temas oscuro y claro se aplican a todas las secciones y al inicio de sesión. El tema se conserva en el navegador; no se modificaron las API, la base ni la protección de inicio de sesión.
 - Se ejecutaron las pruebas de temas, contraste y recuperación móvil, además de la compilación del frontend. Ver [guía del frontend](frontend/README.md#centro-de-control-y-modos-de-color).
 
+## Tablero de despacho (punto 7)
+
+- Los administradores pueden editar, reprogramar, reasignar y cancelar viajes pendientes. Los cancelados conservan su plan y auditoría; no pueden iniciarse.
+- V10 registra versiones, cancelaciones y cambios de despacho. El backend serializa los cambios del calendario por organización y rechaza reservas concurrentes de vehículo o conductor. El criterio de cierre usa dos sesiones independientes de administrador.
+- Validación local: compilaciones de Java y React, V10 con PostgreSQL/PostGIS, prueba de concurrencia de despacho y regresiones de costes, jornadas, recuperación móvil y temas. Se usaron datos sintéticos y un doble para el alta del dispositivo GPS.
+- El [diagrama del README](README.md#infraestructura-actual) distingue el acceso público, la red privada, la persistencia y el flujo GPS de los siete servicios activos en Railway.
+
 ## Pendiente
 
 | Fase | Estado |
@@ -56,7 +63,7 @@ Estado · Implementación inicial y pruebas de integración
 | 2. Seguimiento en vivo | Ingesta, geolocalización móvil y mapa inicial. Validación en curso |
 | 3. Resiliencia y detección de huecos | Cola persistente, confirmaciones, estados y detector inicial. Pendiente completar reconciliación histórica |
 | 4. Reconstrucción de rutas | Grafo de Dublín y HMM inicial. Pendientes evaluación comparativa, restricciones de giro y alternativas |
-| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes gestión completa de viajes y alertas |
+| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes centro de alertas, paradas confirmadas y reproductor |
 | 6. Validación y entrega | Pendientes matriz completa, rendimiento y prueba con un móvil físico |
 
 ## Validaciones y decisiones abiertas

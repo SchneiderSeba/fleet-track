@@ -56,3 +56,9 @@ WorkHours.tsx muestra jornadas, interrupciones y correcciones. Administración a
 4. Si la sesión ya no existe o expiró, vuelve a iniciar sesión online con la misma cuenta. No borres los datos del sitio mientras queden lecturas o un cierre pendiente. El navegador no captura GPS con la página cerrada y puede pausar la captura en segundo plano.
 
 Pruebas automatizadas de cola, reintento y caché del shell: `npm run test:phone`. La prueba en un teléfono físico sigue siendo necesaria.
+
+## Tablero de despacho
+
+En **Trips → Dispatch board**, filtra por fecha prevista en la zona del navegador, conductor y estado. Selecciona un viaje **Scheduled** y elige **Edit, reschedule or reassign** o **Cancel trip**. La cancelación requiere confirmación. Si el servidor detecta un solapamiento, indica el recurso en conflicto; si otro administrador cambió el viaje, descarta el formulario y abre el plan de nuevo antes de reintentar.
+
+El seguimiento de GPS y el historial de ruta se conservan para viajes activos y finalizados, cuyo plan de despacho es de solo lectura. **Dispatch history** muestra el actor y los cambios. **Driver GPS → My trips** muestra el nuevo plan al actualizarse la lista; un viaje cancelado queda visible sin acciones de salida o llegada.

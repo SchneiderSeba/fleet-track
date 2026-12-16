@@ -4,6 +4,49 @@ FleetTrack es un proyecto de seguimiento de flotas. El MVP combinará un mapa en
 
 El monorepo contiene contenedores independientes para el frontend, el backend, el simulador, la reconstrucción, Traccar, PostgreSQL/PostGIS y Redis. Consulta [PROJECT_STATUS.md](PROJECT_STATUS.md) para el alcance verificado.
 
+## Infraestructura actual
+
+FleetTrack corre en un único proyecto de Railway con **7 servicios en producción** y una réplica por servicio. El único punto de entrada público es el frontend HTTPS; Nginx deriva la API y el WebSocket por la red privada. Docker Compose reproduce los mismos siete bloques para desarrollo local.
+
+```mermaid
+flowchart TB
+    ADM["Administrador · panel de flota"]
+    DRIVER["Conductor · Driver GPS e IndexedDB"]
+    MAPS["OpenStreetMap · teselas del mapa"]
+    GH["GitHub · rama main"]
+    CI["GitHub Actions · pruebas automatizadas"]
+
+    subgraph PROD["Railway · FleetTrack / production"]
+        WEB["frontend · Nginx + React"]
+        subgraph PRIVATE["Servicios privados"]
+            API["backend · Spring Boot / Java 21"]
+            SIM["simulator · Python + cola SQLite"]
+            TRAC["traccar · OsmAnd + base H2 propia"]
+            REDIS["redis · Streams + volumen"]
+            DB[("postgres · PostgreSQL / PostGIS + volumen")]
+            MATCH["reconstruction · FastAPI + LeuvenMapMatching · grafo vial"]
+        end
+        WEB -->|Proxy /api y /ws| API
+        API -->|Usuarios, despacho y telemetría mediante SQL| DB
+        API -->|Avisos de trabajo| REDIS
+        REDIS -->|Consumo y reintentos| API
+        API -->|Alta y posiciones del teléfono| TRAC
+        TRAC -->|Reenvío JSON de posiciones| API
+        API -->|Solicitud para reconstruir huecos| MATCH
+        SIM -->|Posiciones simuladas OsmAnd| TRAC
+        SIM -->|Estado, control y confirmaciones| API
+        SIM -->|Rutas de demo| MATCH
+    end
+
+    ADM -->|HTTPS| WEB
+    DRIVER -->|HTTPS /driver · GPS| WEB
+    ADM -->|Teselas HTTPS| MAPS
+    GH -->|Ejecuta pruebas| CI
+    GH -.->|Fuente de los contenedores| PROD
+```
+
+**Flujo del GPS:** Traccar entrega las posiciones al backend y PostgreSQL conserva el registro definitivo. Redis ayuda a distribuir el trabajo, pero no sustituye esa persistencia. El navegador y el simulador pueden reenviar lecturas pendientes hasta recibir confirmación. El motor vial devuelve estimaciones separadas de las mediciones. Consulta los [volúmenes y carpetas por servicio](#servicios-en-railway) para desplegar.
+
 ## Documentación
 
 | Documento | Contenido |
@@ -61,12 +104,16 @@ En **Administration → Users**, crea cuentas de tipo **Admin** o **Driver**. La
 
 1. Como administrador, abre **Trips**, elige un vehículo y una cuenta de conductor, y registra origen, destino, paradas, instrucciones y horas previstas.
 2. Como conductor, abre **Driver GPS → My trips**, selecciona tu asignación y pulsa **Start trip** desde el teléfono que emitirá la ubicación. Activa **Start sharing GPS** para enviar posiciones durante el viaje.
-3. Como administrador, selecciona el viaje en **Trip tracking** para ver la última posición registrada dentro del viaje, la hora del punto y las horas previstas y reales.
+3. Como administrador, selecciona el viaje en **Dispatch board** para ver la última posición registrada dentro del viaje, la hora del punto y las horas previstas y reales.
 4. Como conductor, pulsa **Mark arrival** cuando llegues. FleetTrack registra la hora en el servidor. Usa **Stop sharing** para detener la captura.
 
 La estimación se basa en el horario previsto y se ajusta si la salida se retrasa. Consulta las [prioridades](TODO.md) para los siguientes módulos.
 
 El historial del viaje aparece en **Trips** y en **Driver GPS → My trips**. Al planificar, elige el perfil vial del vehículo. Si añades una línea planificada con pares de latitud y longitud, el historial puede señalar lecturas alejadas de esa línea. Los tramos estimados se muestran separados de los puntos observados. Los huecos sin evidencia se muestran como **Unknown**.
+
+### Tablero de despacho
+
+En **Trips → Dispatch board**, filtra por fecha prevista (zona horaria del navegador), conductor o estado. Selecciona un viaje **Scheduled** para editar sus datos, cambiar el horario, reasignar vehículo o conductor, o cancelarlo. El sistema rechaza horarios que se pisan para cualquiera de esos recursos y muestra el motivo del conflicto. Los viajes activos y finalizados no permiten cambios de despacho. Los cancelados permanecen visibles y no pueden iniciarse; **Dispatch history** muestra quién cambió qué y cuándo.
 
 ## Ficha del empleado y administración de flota
 
@@ -78,7 +125,7 @@ Los adjuntos PDF, PNG y JPEG (máximo 4 MB) se guardan en PostgreSQL y se descar
 
 ## Eficiencia y costes de un viaje
 
-En **Trips → Trip tracking**, selecciona el viaje. En **Trip efficiency** se comparan distancia, duración y paradas del plan con los datos observados. **Edit plan and costs** permite ajustar la distancia prevista e ingresar combustible, peajes y tarifa laboral por separado para la estimación y el registro en euros. Deja en blanco lo que desconozcas e ingresa 0 si no hubo gasto. Las horas registradas se obtienen de jornadas cerradas que coinciden con el viaje.
+En **Trips → Dispatch board**, selecciona el viaje. En **Trip efficiency** se comparan distancia, duración y paradas del plan con los datos observados. **Edit plan and costs** permite ajustar la distancia prevista e ingresar combustible, peajes y tarifa laboral por separado para la estimación y el registro en euros. Deja en blanco lo que desconozcas e ingresa 0 si no hubo gasto. Las horas registradas se obtienen de jornadas cerradas que coinciden con el viaje.
 
 En **Driver GPS → My trips**, el conductor ve su horario y el avance temporal, junto con la comparación del recorrido. No ve costes. Los tramos estimados se muestran aparte y los huecos no se cuentan como kilómetros medidos. Consulta el [ADR 0007](docs/adr/0007-trip-efficiency.md) para las reglas de cálculo.
 

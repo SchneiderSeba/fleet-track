@@ -52,3 +52,9 @@ Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](.
 ## Horas de trabajo
 
 WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y stop) y /api/admin/work-hours (consulta de organización y PUT por ID con corrección auditada). La reapertura o el reintento con el mismo identificador devuelve esa jornada incluso si ya está cerrada y existe una jornada posterior. El cierre reintentado es idempotente y se aplica solo al identificador de la jornada autenticada. Véase [ADR 0006](../docs/adr/0006-work-hours.md).
+
+## Despacho de viajes
+
+- ADMIN: `GET/POST /api/admin/trips` consulta o crea; `GET/PUT /api/admin/trips/{id}/plan` carga y edita el plan; `POST /api/admin/trips/{id}/cancel` cancela; `GET /api/admin/trips/{id}/changes` lista actor, fecha y valores anteriores y nuevos. PUT recibe `{version, plan}` y la cancelación recibe `{version}`; una versión desactualizada devuelve HTTP 409.
+- Un viaje puede cambiarse únicamente mientras no haya iniciado ni sido cancelado. La cancelación no borra el viaje y queda visible para su conductor, sin botón de inicio. Un cambio de conductor quita el viaje de la lista del anterior. Los endpoints siguen aislados por organización.
+- En PostgreSQL, crear, editar, cancelar e iniciar toman un bloqueo transaccional sobre la fila de la organización antes de validar. Se comparan ventanas previstas `[salida, llegada)` de viajes pendientes o activos con el mismo conductor o vehículo; los viajes adyacentes se permiten. Un cruce devuelve HTTP 409 con el recurso afectado. Los registros anteriores a V10 no se modifican retroactivamente ni se inventa auditoría para ellos.

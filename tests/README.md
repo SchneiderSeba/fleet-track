@@ -34,3 +34,9 @@ Validación física pendiente: carga `/driver` online en un móvil de prueba, ab
 ## Temas de la interfaz
 
 `cd frontend && npm run test:theme` comprueba la preferencia inicial, el cambio de tema en el documento y en la barra del navegador, y el contraste de texto, botones y estados en ambas paletas. `npm run test:phone` conserva la cobertura de la cola y la reapertura offline tras cambios en la vista del conductor.
+
+## Despacho de viajes
+
+En una base descartable con Compose, carga `tests/integration/trip_organizations.sql` y ejecuta `FLEET_TEST_CROSS_ORG=1 python3 tests/integration/trip_dispatch.py`. Usa un stack de prueba recién iniciado si compartes el entorno con otras pruebas de inicio de sesión. El escenario crea cuentas, vehículos y viajes sintéticos; no lo ejecutes sobre producción.
+
+Dos administradores intentan reservar el mismo vehículo en intervalos cruzados, primero al crear y luego al reprogramar; debe entrar una sola solicitud y la otra debe recibir HTTP 409 con el motivo. El escenario cubre también conflicto de conductor, horarios adyacentes, versiones obsoletas, traslado a otro conductor, auditoría, cancelación, protección de viajes activos y cerrados y aislamiento por organización.

@@ -24,4 +24,5 @@
 - Punto 4 completado: ficha del empleado, licencias y vencimientos, documentos privados, permisos de vehículo y consulta de vehículos asignados. Ver [gestión de flota](README.md#ficha-del-empleado-y-administración-de-flota).
 - Punto 5 completado: comparación de distancia, duración y paradas; costes estimados y registrados por viaje y kilómetro; avance temporal del conductor. Ver [ADR 0007](docs/adr/0007-trip-efficiency.md).
 - Punto 6 implementado y verificado con pruebas automatizadas: cola persistente, recarga offline, reintentos y estados separados. Falta la [prueba de cierre en un teléfono físico](tests/README.md#recuperación-móvil).
-- Puntos 7 a 10 pendientes.
+- Punto 7 completado: tablero filtrable, edición y cancelación de pendientes, validación concurrente de recursos y [auditoría de despacho](backend/README.md#despacho-de-viajes).
+- Puntos 8 a 10 pendientes.

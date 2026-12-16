@@ -10,3 +10,7 @@ flowchart LR
 ```
 
 La conexión de la aplicación usa el servicio interno `postgres` en el puerto `5432`. El esquema, los índices, el diagrama de entidades y la consulta de ejemplo para DBeaver están en [DataBase.md](../../DataBase.md). Consulta las [variables de Compose](../../docker-compose.yml) para la configuración local.
+
+## Persistencia del despacho
+
+La migración Flyway V10 añade la marca de cancelación, la versión y el índice de horarios por vehículo en `trips`, más la tabla `trip_dispatch_changes` con actor y plan anterior/nuevo. El backend bloquea la fila de la organización durante los cambios de despacho; la migración conserva los planes y estados existentes. No requiere instalar extensiones adicionales.

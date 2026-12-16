@@ -268,3 +268,25 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); b
   .phone-header .theme-toggle span,.workspace-head .theme-toggle span {display:none;}
   .phone-header .theme-toggle,.workspace-head .theme-toggle {min-width:40px;}
 }
+
+.dispatch-list,.dispatch-history { display:grid; gap:8px; padding:0 15px 15px; }
+.dispatch-row { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 12px;
+  padding:10px 12px; text-align:left; color:var(--text); border:1px solid var(--border);
+  border-radius:8px; background:var(--field); overflow-wrap:anywhere; }
+.dispatch-row[aria-pressed="true"] { border-color:var(--accent); background:var(--raised); }
+.dispatch-row > span { color:var(--muted); font-size:.84rem; }
+.dispatch-row .dispatch-status { color:var(--text); font-weight:600; }
+.dispatch-history h3,.dispatch-history p,.dispatch-confirm p { margin:0; }
+.dispatch-history details,.dispatch-confirm { padding:9px 11px; border:1px solid var(--border);
+  border-radius:8px; background:var(--field); overflow-wrap:anywhere; }
+.dispatch-history summary { cursor:pointer; }
+.dispatch-history dl { margin-bottom:0; }
+.dispatch-history dd { margin:0 0 6px; white-space:pre-wrap; }
+.dispatch-history dt,.dispatch-history dd span { color:var(--muted); }
+.dispatch-confirm .form-buttons { margin-top:8px; }
+@media (max-width:560px) {
+  .dispatch-row { grid-template-columns:1fr; }
+}
+.dispatch-row .dispatch-status { justify-self:start; border-radius:999px; padding:2px 9px; background:var(--neutral-tint); }
+.dispatch-status[data-status="In progress"] { color:var(--online); background:var(--online-tint); }
+.dispatch-status[data-status="Cancelled"] { color:var(--danger); background:var(--danger-tint); }

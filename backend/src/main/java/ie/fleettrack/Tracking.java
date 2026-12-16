@@ -51,6 +51,7 @@ class Tracking {
     }
 
     @GetMapping("/vehicles/{id}/history")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     Map<String,Object> history(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
         @RequestParam(required=false) OffsetDateTime from, @RequestParam(required=false) OffsetDateTime to) {
         String org = jwt.getClaimAsString("org");
@@ -71,8 +72,13 @@ class Tracking {
             ORDER BY recorded_at DESC,sequence DESC,event_id DESC LIMIT 10001
             """, device, start, end);
         var gaps = db.queryForList("""
-            SELECT id,start_at,end_at,status,active,result::text AS result
-            FROM reconstruction_attempts WHERE device_id=? AND end_at>=? AND start_at<=? ORDER BY start_at,id
+            SELECT id,start_at,end_at,
+                CASE WHEN has_inside_fix THEN 'SUPERSEDED' ELSE status END AS status,
+                active AND NOT has_inside_fix AS active,result::text AS result
+            FROM (SELECT a.*,EXISTS (SELECT 1 FROM gps_positions p WHERE p.device_id=a.device_id
+                    AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at) AS has_inside_fix
+                  FROM reconstruction_attempts a WHERE device_id=? AND end_at>=? AND start_at<=?) attempts
+            ORDER BY start_at,id
             """, device, start, end);
         var signals = db.queryForList("""
             SELECT recorded_at,gps_status FROM signal_events
@@ -131,7 +137,7 @@ class Tracking {
             UPDATE reconstruction_attempts a SET status='SUPERSEDED',active=false
             WHERE active AND EXISTS (SELECT 1 FROM gps_positions p
               WHERE p.device_id=a.device_id AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at
-              AND p.received_at>a.created_at)
+            )
             """);
         db.update("""
             INSERT INTO reconstruction_attempts(device_id,start_at,end_at,status)
@@ -143,8 +149,10 @@ class Tracking {
               AND recorded_at>loss.recorded_at AND gps_status='VALID' ORDER BY recorded_at LIMIT 1) restored
             CROSS JOIN LATERAL (SELECT recorded_at FROM gps_positions WHERE device_id=loss.device_id
               AND recorded_at>=restored.recorded_at ORDER BY recorded_at LIMIT 1) after
-            WHERE loss.gps_status='LOST' AND h.synced AND
-              NOT EXISTS (SELECT 1 FROM signal_events earlier WHERE earlier.device_id=loss.device_id
+            WHERE loss.gps_status='LOST' AND h.synced
+              AND NOT EXISTS (SELECT 1 FROM gps_positions p WHERE p.device_id=loss.device_id
+                  AND p.recorded_at>before.recorded_at AND p.recorded_at<after.recorded_at)
+              AND NOT EXISTS (SELECT 1 FROM signal_events earlier WHERE earlier.device_id=loss.device_id
                 AND earlier.gps_status='LOST' AND earlier.recorded_at>before.recorded_at AND earlier.recorded_at<loss.recorded_at)
             ON CONFLICT DO NOTHING
             """);

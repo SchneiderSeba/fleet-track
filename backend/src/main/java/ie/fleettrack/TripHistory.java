@@ -14,6 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,18 +39,22 @@ class TripHistory {
     record Point(double latitude, double longitude, OffsetDateTime time, double speed,
                  String provenance, boolean offRoute, boolean signalGap) {}
     record Stop(OffsetDateTime start, OffsetDateTime end, long seconds) {}
-    record Gap(OffsetDateTime start, OffsetDateTime end, String status, JsonNode positions) {}
+    record Gap(OffsetDateTime start, OffsetDateTime end, String status, JsonNode positions, String reason) {}
+    record ReplayAttempt(long id, OffsetDateTime start, OffsetDateTime end, String status,
+                         JsonNode positions, String reason, Double qualityScore) {}
     record Interval(OffsetDateTime start, OffsetDateTime end) {}
     record History(List<Point> points, List<Gap> gaps, List<Stop> stops, JsonNode plannedRoute,
                    String vehicleProfile, long elapsedSeconds, long movingSeconds, long unknownSeconds,
-                   boolean truncated, TripEfficiency.Report efficiency) {}
+                   boolean truncated, TripEfficiency.Report efficiency, List<ReplayAttempt> replacedEstimates) {}
 
     @GetMapping("/api/admin/trips/{id}/history")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     History admin(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return history(jwt, id, null);
     }
 
     @GetMapping("/api/phone/trips/{id}/history")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     History driver(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return history(jwt, id, jwt.getSubject());
     }
@@ -73,7 +79,7 @@ class TripHistory {
         if (trips.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Window trip = trips.getFirst();
         if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false,
-            efficiency.report(trip.comparison(),null,List.of(),List.of(),0,false,driver == null));
+            efficiency.report(trip.comparison(),null,List.of(),List.of(),0,false,driver == null), List.of());
         OffsetDateTime end = trip.arrival() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.arrival();
         var points = db.query("""
             WITH fixes AS (
@@ -95,21 +101,55 @@ class TripHistory {
             trip.device(),trip.start(),end,MAX_POINTS+1,id);
         boolean truncated = points.size() > MAX_POINTS;
         points = points.subList(0,Math.min(points.size(),MAX_POINTS));
-        Map<Interval,JsonNode> estimates = new HashMap<>();
+        Map<Interval,ReplayAttempt> attempts = new HashMap<>();
+        var replaced = new ArrayList<ReplayAttempt>();
         if (trip.profile() != null) {
+            OffsetDateTime evaluatedEnd = truncated ? points.getLast().time() : end;
             db.query("""
-                SELECT start_at,end_at,result->'positions' AS positions FROM reconstruction_attempts
-                WHERE device_id=? AND start_at>=? AND end_at<=? AND road_profile=? AND active
-                  AND status='RECONSTRUCTED' AND result->>'vehicleProfile'=road_profile
+                SELECT id,start_at,end_at,status,result::text,active,EXISTS (
+                    SELECT 1 FROM gps_positions p WHERE p.device_id=a.device_id
+                    AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at
+                ) AS has_inside_fix
+                FROM reconstruction_attempts a
+                WHERE device_id=? AND start_at>=? AND end_at<=? AND road_profile=?
+                  AND (active OR status='SUPERSEDED') ORDER BY start_at,id DESC
                 """, row -> {
-                    JsonNode positions = parse(row.getString("positions"));
-                    if (positions != null && positions.isArray() && positions.size() >= 2) {
-                        estimates.put(new Interval(row.getObject("start_at",OffsetDateTime.class),
-                            row.getObject("end_at",OffsetDateTime.class)),positions);
+                    var start = row.getObject("start_at",OffsetDateTime.class);
+                    var stop = row.getObject("end_at",OffsetDateTime.class);
+                    var status = row.getString("status");
+                    JsonNode result = parse(row.getString("result"));
+                    JsonNode path = result == null ? null : result.path("positions");
+                    if (path == null || !path.isArray() || path.size() < 2
+                        || !trip.profile().equals(result.path("vehicleProfile").asText())) path = null;
+                    if ("SUPERSEDED".equals(status) || row.getBoolean("has_inside_fix")) {
+                        if (path != null && replaced.size() < 200) {
+                            replaced.add(new ReplayAttempt(row.getLong("id"),start,stop,"SUPERSEDED",path,
+                                "Replaced after GPS fixes arrived inside this window.", score(result)));
+                        }
+                    } else if (row.getBoolean("active")) {
+                        attempts.put(new Interval(start,stop),new ReplayAttempt(row.getLong("id"),start,stop,status,
+                            "RECONSTRUCTED".equals(status) ? path : null, reason(status,result), score(result)));
                     }
-                }, trip.device(),trip.start(),end,trip.profile());
+                }, trip.device(),trip.start(),evaluatedEnd,trip.profile());
         }
-        return summarize(trip,end,points,estimates,truncated,driver == null);
+        return summarize(trip,end,points,attempts,replaced,truncated,driver == null);
+    }
+
+    private static Double score(JsonNode result) {
+        return result != null && result.path("qualityScore").isNumber() ? result.path("qualityScore").asDouble() : null;
+    }
+
+    private static String reason(String status, JsonNode result) {
+        if (result != null && result.path("warnings").isArray() && !result.path("warnings").isEmpty()) {
+            return result.path("warnings").get(0).asText();
+        }
+        if (result != null && result.path("explanation").isTextual()) return result.path("explanation").asText();
+        return switch (status) {
+            case "RECONSTRUCTED" -> "The road match passed the vehicle profile and geometry checks.";
+            case "PENDING" -> "Waiting for a reconstruction attempt. No path is shown.";
+            case "FAILED" -> "Reconstruction failed. No path is shown.";
+            default -> "There was not enough evidence for a reliable road path.";
+        };
     }
 
     private JsonNode parse(String input) {
@@ -121,7 +161,8 @@ class TripHistory {
     }
 
     private History summarize(Window trip, OffsetDateTime end, List<Point> points,
-                                     Map<Interval,JsonNode> estimates, boolean truncated, boolean includeCosts) {
+                                     Map<Interval,ReplayAttempt> attempts, List<ReplayAttempt> replaced,
+                                     boolean truncated, boolean includeCosts) {
         var gaps = new ArrayList<Gap>();
         var stops = new ArrayList<Stop>();
         long moving = 0;
@@ -143,8 +184,13 @@ class TripHistory {
                     stopStart = null;
                 }
                 if (gap) {
-                    JsonNode path = estimates.get(new Interval(a.time(),b.time()));
-                    gaps.add(new Gap(a.time(),b.time(),path == null ? "UNKNOWN" : "ESTIMATED",path));
+                    ReplayAttempt attempt = attempts.get(new Interval(a.time(),b.time()));
+                    JsonNode path = attempt == null ? null : attempt.positions();
+                    String explanation = attempt != null && (path != null || !"RECONSTRUCTED".equals(attempt.status()))
+                        ? attempt.reason() : trip.profile() == null ? "No vehicle profile was set for this trip."
+                        : seconds > 900 ? "This gap exceeds the reconstruction time limit."
+                        : "There is no accepted road match between these GPS fixes.";
+                    gaps.add(new Gap(a.time(),b.time(),path == null ? "UNKNOWN" : "ESTIMATED",path,explanation));
                     if (path == null) unknown += seconds;
                 } else if (a.speed() > 3 && b.speed() > 3) {
                     moving += seconds;
@@ -153,16 +199,16 @@ class TripHistory {
             if (stopStart != null) addStop(stops,stopStart,points.getLast().time());
             if (!truncated) unknown += boundaryGap(gaps,points.getLast().time(),end);
         } else if (end.isAfter(trip.start())) {
-            gaps.add(new Gap(trip.start(),end,"UNKNOWN",null));
+            gaps.add(new Gap(trip.start(),end,"UNKNOWN",null,"No GPS fixes are available in this trip window."));
             unknown = seconds(trip.start(),end);
         }
         return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated,
-            efficiency.report(trip.comparison(),end,points,gaps,stops.size(),truncated,includeCosts));
+            efficiency.report(trip.comparison(),end,points,gaps,stops.size(),truncated,includeCosts), replaced);
     }
 
     private static long boundaryGap(List<Gap> gaps, OffsetDateTime start, OffsetDateTime end) {
         long duration = seconds(start,end);
-        if (duration > GPS_GAP_SECONDS) gaps.add(new Gap(start,end,"UNKNOWN",null));
+        if (duration > GPS_GAP_SECONDS) gaps.add(new Gap(start,end,"UNKNOWN",null,"This gap has no GPS anchor at one end."));
         return duration > GPS_GAP_SECONDS ? duration : 0;
     }
 

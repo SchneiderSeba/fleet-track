@@ -129,6 +129,16 @@ En **Trips → Dispatch board**, selecciona el viaje. En **Trip efficiency** se 
 
 En **Driver GPS → My trips**, el conductor ve su horario y el avance temporal, junto con la comparación del recorrido. No ve costes. Los tramos estimados se muestran aparte y los huecos no se cuentan como kilómetros medidos. Consulta el [ADR 0007](docs/adr/0007-trip-efficiency.md) para las reglas de cálculo.
 
+## Reproducir rutas
+
+En **Trip history**, elige un dispositivo y ajusta el rango si hace falta. Para un viaje asignado, abre **Trips → Dispatch board → Route history** o **Driver GPS → My trips**. **Play replay**, los eventos anterior/siguiente y el control deslizante recorren el mismo reloj del mapa.
+
+- **Confirmed GPS** y **Recovered GPS** son mediciones. Entre lecturas no aparece una posición inventada.
+- **Estimated road path** usa una línea discontinua y un avance aproximado por distancia, no la hora exacta a la que pasó el vehículo.
+- **Unknown** conserva el hueco y su explicación, sin dibujar un recorrido. **Replaced estimates** permite consultar una estimación anterior como una capa histórica; las lecturas tardías siguen siendo la evidencia principal.
+
+La [evaluación reproducible](reconstruction-service/README.md#evaluación-reproducible) mide error de distancia, coincidencia de vías y abstención en rutas sintéticas, no precisión en producción.
+
 ## Servicios en Railway
 
 En **Overview**, selecciona un dispositivo en el mapa o en la lista para dibujar sus últimas 24 horas con datos. **Route history** abre la vista con filtros de fecha. Los tramos estimados y las conexiones entre lecturas distantes se muestran con líneas discontinuas.

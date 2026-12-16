@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test:phone": "node --test tests/phone*.test.mjs",
-    "test:theme": "node --test tests/theme.test.mjs"
+    "test:theme": "node --test tests/theme.test.mjs",
+    "test:replay": "node --test tests/route-replay.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.66.8",

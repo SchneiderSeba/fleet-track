@@ -62,3 +62,9 @@ Pruebas automatizadas de cola, reintento y caché del shell: `npm run test:phone
 En **Trips → Dispatch board**, filtra por fecha prevista en la zona del navegador, conductor y estado. Selecciona un viaje **Scheduled** y elige **Edit, reschedule or reassign** o **Cancel trip**. La cancelación requiere confirmación. Si el servidor detecta un solapamiento, indica el recurso en conflicto; si otro administrador cambió el viaje, descarta el formulario y abre el plan de nuevo antes de reintentar.
 
 El seguimiento de GPS y el historial de ruta se conservan para viajes activos y finalizados, cuyo plan de despacho es de solo lectura. **Dispatch history** muestra el actor y los cambios. **Driver GPS → My trips** muestra el nuevo plan al actualizarse la lista; un viaje cancelado queda visible sin acciones de salida o llegada.
+
+## Reproducción de rutas
+
+En **Trip history**, o en **Route history** de una asignación en el panel o en Driver GPS, los controles de reproducción y el teclado recorren el mapa. **Previous/Next event** y las flechas del control de tiempo saltan a mediciones, bordes y centros de huecos. La ficha bajo el control explica la evidencia en ese instante. No se mueve ningún marcador durante un hueco desconocido ni entre mediciones continuas sin lectura en el instante seleccionado.
+
+La interpolación sobre una trayectoria aceptada se distingue visualmente como estimación. Una lectura tardía aparece como GPS recuperado en la siguiente actualización. **Replaced estimates** superpone una ruta antigua con trazo de puntos sin convertirla en la ruta vigente. Los rangos amplios conservan los límites de lecturas indicados por el historial.

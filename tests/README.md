@@ -40,3 +40,17 @@ Validación física pendiente: carga `/driver` online en un móvil de prueba, ab
 En una base descartable con Compose, carga `tests/integration/trip_organizations.sql` y ejecuta `FLEET_TEST_CROSS_ORG=1 python3 tests/integration/trip_dispatch.py`. Usa un stack de prueba recién iniciado si compartes el entorno con otras pruebas de inicio de sesión. El escenario crea cuentas, vehículos y viajes sintéticos; no lo ejecutes sobre producción.
 
 Dos administradores intentan reservar el mismo vehículo en intervalos cruzados, primero al crear y luego al reprogramar; debe entrar una sola solicitud y la otra debe recibir HTTP 409 con el motivo. El escenario cubre también conflicto de conductor, horarios adyacentes, versiones obsoletas, traslado a otro conductor, auditoría, cancelación, protección de viajes activos y cerrados y aislamiento por organización.
+
+## Reproducción y calidad de rutas
+
+- `npm run test:replay` en `frontend/`: precedencia GPS, cursor estimado, ausencia de marcador en desconocidos y capas reemplazadas.
+- `docker compose exec -T reconstruction python evaluate_replay.py`: casos reproducibles y métricas de reconstrucción. La prueba falla si produce geometría en el caso ambiguo.
+- En una base descartable, carga `trip_organizations.sql` y `trip_replay.sql` en PostgreSQL. Luego ejecuta lo siguiente con Compose (el backend solo expone el ingreso interno en la red privada de pruebas):
+
+```bash
+docker compose cp tests/integration/phone_gps.py simulator:/tmp/phone_gps.py
+docker compose cp tests/integration/trip_replay.py simulator:/tmp/trip_replay.py
+docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/trip_replay.py
+```
+
+La integración valida un hueco ambiguo sin geometría, inyecta una lectura ficticia tardía por el callback privado de Traccar y verifica la recuperación y el archivo de la estimación en ambos historiales. No debe apuntar a producción.

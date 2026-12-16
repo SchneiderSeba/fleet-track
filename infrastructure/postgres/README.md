@@ -14,3 +14,7 @@ La conexión de la aplicación usa el servicio interno `postgres` en el puerto `
 ## Persistencia del despacho
 
 La migración Flyway V10 añade la marca de cancelación, la versión y el índice de horarios por vehículo en `trips`, más la tabla `trip_dispatch_changes` con actor y plan anterior/nuevo. El backend bloquea la fila de la organización durante los cambios de despacho; la migración conserva los planes y estados existentes. No requiere instalar extensiones adicionales.
+
+## Consultas de reproducción
+
+La migración V11 añade un índice de ventana por dispositivo en `reconstruction_attempts` para las consultas de intentos vigentes y reemplazados. Las posiciones GPS y las estimaciones siguen en tablas distintas. El índice no recalcula ni borra intentos anteriores.

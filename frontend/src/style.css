@@ -290,3 +290,23 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); b
 .dispatch-row .dispatch-status { justify-self:start; border-radius:999px; padding:2px 9px; background:var(--neutral-tint); }
 .dispatch-status[data-status="In progress"] { color:var(--online); background:var(--online-tint); }
 .dispatch-status[data-status="Cancelled"] { color:var(--danger); background:var(--danger-tint); }
+
+.route-replay { min-width:0; display:grid; gap:11px; }
+.replay-map { min-width:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+.replay-map .leaflet-container { height:clamp(240px, 42vh, 450px); min-height:0; }
+.replay-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+.replay-toolbar select { min-height:36px; }
+.replay-track { display:grid; gap:4px; min-width:0; }
+.replay-track input { width:100%; min-height:30px; padding:0; margin:0; accent-color:var(--accent); }
+.replay-track svg { width:100%; height:6px; border-radius:3px; background:var(--border); }
+.replay-track path { stroke-width:4; fill:none; }
+.replay-unknown-band { stroke:var(--muted); }
+.replay-estimated-band { stroke:var(--warn); }
+.replay-dates { display:flex; justify-content:space-between; gap:8px; color:var(--muted); font-size:.82rem; }
+.replay-dates > :last-child { text-align:right; }
+.replay-reading,.replay-archive { border:1px solid var(--border); background:var(--field); border-radius:8px; padding:10px; }
+.replay-reading { display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; }
+.replay-reading > p,.replay-reading > small { flex:0 0 100%; }
+.replay-archive > p,.replay-archive > label { margin-top:8px; }
+.route-replay .legend { padding:0; }
+.vehicle-replay { padding:0 15px 15px; }

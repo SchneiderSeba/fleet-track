@@ -55,6 +55,13 @@ Estado · Implementación inicial y pruebas de integración
 - Validación local: compilaciones de Java y React, V10 con PostgreSQL/PostGIS, prueba de concurrencia de despacho y regresiones de costes, jornadas, recuperación móvil y temas. Se usaron datos sintéticos y un doble para el alta del dispositivo GPS.
 - El [diagrama del README](README.md#infraestructura-actual) distingue el acceso público, la red privada, la persistencia y el flujo GPS de los siete servicios activos en Railway.
 
+## Reproductor y calidad de reconstrucción (punto 10)
+
+- Los historiales de vehículo y de viajes asignados tienen reproducción temporal, mapa, causas de los huecos y una capa separada para estimaciones reemplazadas. Las lecturas que llegan tarde tienen prioridad sobre la estimación anterior.
+- El motor puede abstenerse cuando encuentra otra vía comparable entre las mismas anclas. El índice V11 cubre intentos activos e históricos sin reescribir los resultados anteriores.
+- Validado en Chromium y contra Spring Boot, PostgreSQL/PostGIS y Redis: reproducción, razón de abstención, recepción tardía, consulta de la estimación anterior, vista de conductor y aislamiento. También pasaron la regresión de costes y las pruebas de perfiles viales.
+- La evaluación reproducible compara rutas sintéticas con verdad de referencia separada. En 12 recortes generados a partir del extracto de Dublín: 11 estimaciones, 2,03 m de error absoluto medio, 98,16% de coincidencia vial media y 8,33% de abstención. No mide precisión de campo.
+
 ## Pendiente
 
 | Fase | Estado |
@@ -62,8 +69,8 @@ Estado · Implementación inicial y pruebas de integración
 | 1. Base y pruebas de integración | Contenedores y migración inicial. Validación en curso |
 | 2. Seguimiento en vivo | Ingesta, geolocalización móvil y mapa inicial. Validación en curso |
 | 3. Resiliencia y detección de huecos | Cola persistente, confirmaciones, estados y detector inicial. Pendiente completar reconciliación histórica |
-| 4. Reconstrucción de rutas | Grafo de Dublín y HMM inicial. Pendientes evaluación comparativa, restricciones de giro y alternativas |
-| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes centro de alertas, paradas confirmadas y reproductor |
+| 4. Reconstrucción de rutas | Grafo de Dublín y HMM inicial. Evaluación sintética disponible; pendientes mediciones de campo y validación de restricciones de giro |
+| 5. Producto operable | Histórico, analítica básica, controles y CRUD inicial. Pendientes centro de alertas y paradas confirmadas |
 | 6. Validación y entrega | Pendientes matriz completa, rendimiento y prueba con un móvil físico |
 
 ## Validaciones y decisiones abiertas

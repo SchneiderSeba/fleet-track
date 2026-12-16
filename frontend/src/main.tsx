@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
@@ -9,6 +9,8 @@ import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
 import { AdminTrips } from "./Trips";
+import { RouteReplay } from "./RouteReplay";
+import { vehicleTimeline } from "./routeReplay";
 import { Icon, type IconName } from "./Icon";
 import { ThemeProvider, ThemeToggle, useMapColors } from "./Theme";
 import "leaflet/dist/leaflet.css";
@@ -231,7 +233,7 @@ function useRouteHistory(token: string, selected?: Vehicle, from = "", to = "") 
       if (from) params.set("from", new Date(from).toISOString());
       if (to) params.set("to", new Date(to).toISOString());
       return api<History>(`/vehicles/${encodeURIComponent(selected!.id)}/history?${params}`, token);
-    }, refetchInterval: to ? false : 10000 });
+    }, refetchInterval: 10000 });
 }
 
 function RouteStatus({ selected, route }: {selected?: Vehicle; route: ReturnType<typeof useRouteHistory>}) {
@@ -251,6 +253,8 @@ function TripHistory({ token, vehicles, selected, select }: {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const query = useRouteHistory(token, selected, from, to);
+  const model=useMemo(() => query.data ? vehicleTimeline(query.data.positions.map(point => ({...point,time:point.recorded_at})),
+    query.data.reconstructions,query.data.signals) : undefined,[query.data]);
   return <section className="panel">
     <div className="panel-head wrap"><h2>Route history</h2>
       <label>GPS device<select value={selected?.device_id ? selected.id : ""} onChange={event => select(event.target.value)}><option value="">Choose device</option>
@@ -258,9 +262,8 @@ function TripHistory({ token, vehicles, selected, select }: {
       <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>To<input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>
     </div>
-    <div className="history-map"><FleetMap selected={selected} history={query.data} range={`|${from}|${to}`} /></div>
     <RouteStatus selected={selected} route={query} />
-    <div className="legend">{["CONFIRMED","RECOVERED","ESTIMATED","UNKNOWN"].map(item => <Status key={item} value={item} />)}<span className="status">⋯ Between sparse fixes</span></div>
+    {model && <div className="vehicle-replay"><RouteReplay key={`${selected?.id}|${from}|${to}`} model={model} /></div>}
     <AttemptList attempts={query.data?.reconstructions ?? []} />
   </section>;
 }

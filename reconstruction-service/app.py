@@ -1,4 +1,5 @@
 import gzip
+import heapq
 import math
 import os
 import random
@@ -131,6 +132,56 @@ class Gap(BaseModel):
     vehicleProfile: Literal["CAR", "VAN", "TRUCK"] | None = None
 
 
+def bounded_path(graph, start, end, limit, excluded):
+    """Shortest directed route within a distance budget, omitting one directed edge."""
+    remaining = [(0.0, start)]
+    best = {start: 0.0}
+    previous = {}
+    while remaining:
+        length, node = heapq.heappop(remaining)
+        if length != best[node]:
+            continue
+        if node == end:
+            path = [end]
+            while path[-1] != start:
+                path.append(previous[path[-1]])
+            return path[::-1]
+        point, neighbors = graph[node]
+        for next_node in neighbors:
+            if (node, next_node) == excluded:
+                continue
+            candidate = length + distance(point, graph[next_node][0])
+            if candidate <= limit and candidate < best.get(next_node, math.inf):
+                best[next_node] = candidate
+                previous[next_node] = node
+                heapq.heappush(remaining, (candidate, next_node))
+    return []
+
+
+def competing_route(graph, nodes, length, duration):
+    """Find a materially different, comparably plausible path between the same anchors.
+
+    Probe five edges spaced by road distance. Not finding a competitor is not proof
+    of uniqueness; the checks intentionally test only the same snapped endpoints.
+    """
+    edges = [(a, b, distance(graph[a][0], graph[b][0])) for a, b in zip(nodes, nodes[1:]) if a != b]
+    current = {(a, b) for a, b, _ in edges}
+    probes = set()
+    cumulative = 0.0
+    for a, b, meters in edges:
+        if any(cumulative <= length * part <= cumulative + meters for part in (.1, .3, .5, .7, .9)):
+            probes.add((a, b))
+        cumulative += meters
+    limit = min(duration * 34, length * 1.2 + 15)
+    for edge in sorted(probes):
+        candidate = bounded_path(graph, nodes[0], nodes[-1], limit, edge)
+        different = sum(distance(graph[a][0], graph[b][0]) for a, b in zip(candidate, candidate[1:])
+                        if (a, b) not in current)
+        if different >= max(35, length * .18):
+            return True
+    return False
+
+
 def match(gap, graph):
     a, b = gap.startPosition.point(), gap.endPosition.point()
     if gap.durationSeconds > 900 or distance(a, b) > gap.durationSeconds * 34:
@@ -162,6 +213,7 @@ def match(gap, graph):
     start = min(range(len(path)), key=lambda index: distance(path[index], a))
     end = min(range(start, len(path)), key=lambda index: distance(path[index], b))
     path = path[start:end + 1]
+    nodes = nodes[start:end + 1]
     length = sum(distance(left, right) for left, right in zip(path, path[1:]))
     anchor_error = distance(path[0], a) + distance(path[-1], b)
     speeds = [p.speedKmh for p in (gap.startPosition, gap.endPosition) if p.speedKmh is not None]
@@ -171,6 +223,8 @@ def match(gap, graph):
     quality = max(0.0, 1 - anchor_error / 150 - 0.35 * min(1, abs(length - expected) / max(length, expected, 1)))
     if quality < .45:
         return None, "Weak geometric evidence"
+    if competing_route(view, nodes, length, gap.durationSeconds):
+        return None, "Ambiguous road paths: multiple plausible routes connect the GPS anchors"
     return (path, length, quality), None
 
 
@@ -191,7 +245,8 @@ def reconstruct(gap: Gap):
     return {"gapId": gap.gapId, "status": "RECONSTRUCTED" if result else "UNKNOWN",
             "algorithm": "HMM", "qualityScore": score, "estimatedDistanceMeters": length,
             "processingTimeMs": elapsed, "positions": [{"latitude": p[0], "longitude": p[1]} for p in path],
-            "vehicleProfile": gap.vehicleProfile, "alternativeRoutes": [], "warnings": [reason] if reason else []}
+            "vehicleProfile": gap.vehicleProfile, "alternativeRoutes": [], "warnings": [reason] if reason else [],
+            "explanation": reason or "The road match passed the vehicle profile and geometry checks; no comparable route was found in the alternatives tested."}
 
 
 @app.get("/demo/route")

@@ -52,12 +52,12 @@ def test_phone_identity():
     else:
         raise AssertionError("A reading kept before the rename was not confirmed")
     assert api(path + "/positions", pending, token)["committed"]
-    history = f"/vehicles/{vehicle}/history"
+    # Traccar stores fix timestamps to millisecond precision. Include the signal\n    # explicitly rather than stopping at the latest (rounded) fix.\n    end = (dt.datetime.fromisoformat(stamp) + dt.timedelta(seconds=1)).timestamp()\n    history = f"/vehicles/{vehicle}/history?to={int(end * 1000)}"
     assert len(api(history, token=admin)["positions"]) == 1
     signal = {"eventId": str(uuid.uuid4()), "recordedAt": stamp, "status": "LOST"}
     assert api(path + "/signal-events", signal, token)["committed"]
     assert api(path + "/signal-events", signal, token)["committed"]
-    assert len(api(f"/vehicles/{vehicle}/history", token=admin)["signals"]) == 1
+    assert len(api(history, token=admin)["signals"]) == 1
 
     other_id = new_user(original)
     other = login(original)

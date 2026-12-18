@@ -167,3 +167,12 @@ evento, con diagnóstico por organización. Verificado en Java 21,
 PostgreSQL/PostGIS y Redis: cuarentena durable, progreso de dos flotas ante un
 fallo, recuperación tras reiniciar, confirmaciones sin duplicados y sin falsos
 acuses. No se usaron dispositivos ni datos de producción.
+
+### Rendimiento del MVP: V27
+
+La reconstrucción GPS procesa por dispositivo los intervalos afectados por
+lecturas nuevas o tardías. La conciliación histórica tiene un cursor durable y
+se ejecuta por lotes; los logs registran duración de ciclo y espera del trabajo
+pendiente. Pasaron pruebas locales de duplicados, lecturas tardías, historial
+de estimados, sincronización y conciliación sobre PostgreSQL/PostGIS y Spring.
+No se midió la capacidad de producción.

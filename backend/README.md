@@ -65,6 +65,12 @@ El histórico de una asignación (ADMIN o el DRIVER asignado) devuelve `gaps[].r
 
 Si una lectura persistida cae entre las dos anclas, ambos históricos excluyen inmediatamente la geometría anterior de la vista vigente, incluso antes de que el procesador marque el intento `SUPERSEDED`. El intento mantiene su geometría para inspección, mientras que los nuevos huecos **entre lecturas consecutivas** se evalúan por separado. Sin anclas, perfil o evidencia suficiente, el historial no crea posiciones ni rutas.
 
+### Reconstrucción incremental (V27)
+
+Cada posición o cambio de señal confirmado registra trabajo en PostgreSQL en la misma transacción. Cada ciclo toma hasta 128 marcas nuevas y 32 marcas ya sincronizadas; busca solo los puntos anterior y posterior del dispositivo. Un punto tardío archiva el estimado que cruza su fecha y evalúa por separado los dos tramos vecinos. Las pérdidas explícitas sin perfil esperan una recuperación y la sincronización del dispositivo, sin repetir lecturas históricas en cada ciclo. Los perfiles de viaje vigentes se resuelven dentro de la organización del dispositivo.
+
+La migración registra el límite histórico por dispositivo sin copiar todas las lecturas. El conciliador avanza por páginas de hasta 400 fechas y cede ante el tráfico nuevo. El envío al reconstructor sigue limitado a cuatro intentos pendientes por ciclo. El registro `Reconstruction scan` informa cantidad de marcas procesadas, duración en milisegundos y antigüedad de la marca lista más vieja. Los estimados ya sustituidos conservan su resultado para auditoría.
+
 ## Asociación del teléfono con el vehículo
 
 - `GET /api/phone/trackers/{browser}` consulta el nombre del dispositivo y del vehículo del conductor sin crear registros ni abrir jornadas. `POST /api/phone/trackers/{browser}?attach=true` puede vincular el teléfono autenticado al único vehículo actualmente asignado si está libre. Un POST sin `attach` conserva la sincronización de registros sin intentar vincular. Los dispositivos anteriores conservan el identificador de Traccar cuando se verifica su titularidad (V20).

@@ -171,47 +171,6 @@ class Tracking {
 
     @Scheduled(fixedDelay = 3000)
     void reconstruct() {
-        db.update("""
-            UPDATE reconstruction_attempts a SET status='SUPERSEDED',active=false
-            WHERE active AND EXISTS (SELECT 1 FROM gps_positions p
-              WHERE p.device_id=a.device_id AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at
-            )
-            """);
-        db.update("""
-            INSERT INTO reconstruction_attempts(device_id,start_at,end_at,status)
-            SELECT loss.device_id,before.recorded_at,after.recorded_at,'PENDING'
-            FROM signal_events loss JOIN device_heartbeat h ON h.device_id=loss.device_id
-            CROSS JOIN LATERAL (SELECT recorded_at FROM gps_positions WHERE device_id=loss.device_id
-              AND recorded_at<loss.recorded_at ORDER BY recorded_at DESC LIMIT 1) before
-            CROSS JOIN LATERAL (SELECT recorded_at FROM signal_events WHERE device_id=loss.device_id
-              AND recorded_at>loss.recorded_at AND gps_status='VALID' ORDER BY recorded_at LIMIT 1) restored
-            CROSS JOIN LATERAL (SELECT recorded_at FROM gps_positions WHERE device_id=loss.device_id
-              AND recorded_at>=restored.recorded_at ORDER BY recorded_at LIMIT 1) after
-            WHERE loss.gps_status='LOST' AND h.synced
-              AND NOT EXISTS (SELECT 1 FROM gps_positions p WHERE p.device_id=loss.device_id
-                  AND p.recorded_at>before.recorded_at AND p.recorded_at<after.recorded_at)
-              AND NOT EXISTS (SELECT 1 FROM signal_events earlier WHERE earlier.device_id=loss.device_id
-                AND earlier.gps_status='LOST' AND earlier.recorded_at>before.recorded_at AND earlier.recorded_at<loss.recorded_at)
-            ON CONFLICT DO NOTHING
-            """);
-        db.update("""
-            INSERT INTO reconstruction_attempts(device_id,start_at,end_at,status,road_profile)
-            SELECT device_id,preceding,recorded_at,'PENDING',vehicle_profile
-            FROM (
-                SELECT t.gps_device_id AS device_id,t.vehicle_profile,p.recorded_at,
-                    lag(p.recorded_at) OVER (PARTITION BY t.id ORDER BY p.recorded_at,p.sequence,p.event_id) AS preceding
-                FROM trips t JOIN gps_positions p ON p.device_id=t.gps_device_id
-                WHERE t.vehicle_profile IS NOT NULL AND p.recorded_at>=t.started_at
-                  AND (t.arrived_at IS NULL OR p.recorded_at<=t.arrived_at)
-            ) fixes
-            WHERE recorded_at>preceding AND recorded_at-preceding<=interval '15 minutes'
-              AND (recorded_at-preceding>make_interval(secs => ?) OR EXISTS (
-                  SELECT 1 FROM signal_events s WHERE s.device_id=fixes.device_id AND s.gps_status='LOST'
-                      AND s.recorded_at>fixes.preceding AND s.recorded_at<fixes.recorded_at))
-            ON CONFLICT (device_id,start_at,end_at) WHERE active DO UPDATE
-                SET road_profile=excluded.road_profile,status='PENDING',result=NULL,created_at=now()
-                WHERE reconstruction_attempts.road_profile IS NULL
-            """, TripHistory.GPS_GAP_SECONDS);
         for (var row : db.queryForList("""
             SELECT a.id,a.device_id,a.road_profile,a.start_at,a.end_at,ST_Y(s.point) AS start_lat,ST_X(s.point) AS start_lon,
               ST_Y(e.point) AS end_lat,ST_X(e.point) AS end_lon,s.speed_kmh AS start_speed,e.speed_kmh AS end_speed,
@@ -221,7 +180,11 @@ class Tracking {
               AND recorded_at=a.start_at LIMIT 1) s
             CROSS JOIN LATERAL (SELECT point,speed_kmh FROM gps_positions WHERE device_id=a.device_id
               AND recorded_at=a.end_at LIMIT 1) e
-            WHERE a.active AND a.status='PENDING' ORDER BY a.id LIMIT 4
+            WHERE a.active AND a.status='PENDING' AND NOT EXISTS (
+                SELECT 1 FROM gps_positions p
+                WHERE p.device_id=a.device_id AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at
+            )
+            ORDER BY a.id LIMIT 4
             """)) {
             try {
                 var request = new java.util.HashMap<>(Map.of(
@@ -233,7 +196,11 @@ class Tracking {
                 if (row.get("road_profile") != null) request.put("vehicleProfile",row.get("road_profile"));
                 var result = reconstructor.post().uri("/api/v1/reconstruct").body(request).retrieve().body(JsonNode.class);
                 if (result != null) db.update("""
-                    UPDATE reconstruction_attempts SET status=?,result=?::jsonb WHERE id=? AND active
+                    UPDATE reconstruction_attempts a SET status=?,result=?::jsonb
+                    WHERE id=? AND active AND status='PENDING' AND NOT EXISTS (
+                        SELECT 1 FROM gps_positions p
+                        WHERE p.device_id=a.device_id AND p.recorded_at>a.start_at AND p.recorded_at<a.end_at
+                    )
                     """, result.path("status").asText(), result.toString(), row.get("id"));
             } catch (org.springframework.web.client.RestClientException failure) {
                 db.update("""

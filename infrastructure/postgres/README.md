@@ -73,3 +73,5 @@ reintento. Los rechazados se conservan para diagnóstico y no se marcan procesad
 V24 añade a `work_shifts` la recepción del cierre, el indicador de permiso GPS y los metadatos de revisión y pago. Las jornadas existentes quedan sin revisar ni marcar como pagadas; las correcciones anteriores siguen conservando los horarios declarados. V25 añade el indicador nullable `gps_positions.speed_measured` sin reescribir los datos del GPS.
 
 V26 añade índices para paginar las jornadas por organización o por conductor y, de forma separada, encontrar las correcciones por jornada en orden cronológico.
+
+V27 usa activadores de inserción sobre `gps_positions` y `signal_events` para escribir marcas deduplicadas en `reconstruction_work`. La cola y los cursores de conciliación sobreviven a reinicios; `reconstruction_sync_work` conserva el trabajo de pérdida explícita que todavía espera sincronización. El alcance se limita al dispositivo y los índices permiten buscar posiciones vecinas y estimados activos sin barrer el histórico en el ciclo rápido.

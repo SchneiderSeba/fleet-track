@@ -5,7 +5,7 @@ import { AdminPhoto } from "./AdminPhoto";
 import { FleetRecordAdmin } from "./FleetRecords";
 
 type Asset = { card_photo_revision?: string; id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
-  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; enabled?: boolean };
+  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; phone_tracker?: boolean; tracker_revoked_at?: string; enabled?: boolean };
 const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
@@ -75,6 +75,18 @@ export function Administration({token}: {token: string}) {
       await client.invalidateQueries({queryKey: ["trip-drivers"]});
       setMessage("Deleted.");
     } catch (error) { setMessage((error as Error).message); }
+  }
+
+  async function revokeTracker(item: Asset) {
+    if (busy || !window.confirm(`Revoke ${item.name || item.id}? It will stop sharing GPS. Route history is kept.`)) return;
+    setBusy(true); setMessage("");
+    try {
+      await api(`/admin/devices/${encodeURIComponent(String(item.id))}/revoke-tracker`,token,{method:"POST"});
+      await client.invalidateQueries({queryKey:["admin","devices"]});
+      await client.invalidateQueries({queryKey:["vehicles"]});
+      setMessage("Tracker revoked. Route history was kept.");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
   }
 
   return <section className="panel">
@@ -148,6 +160,7 @@ export function Administration({token}: {token: string}) {
           <h3>{title}</h3>
           <span>{subtitle}</span>
           {item.automatic_link && <span>Linked from Driver GPS</span>}
+          {item.tracker_revoked_at && <span className="status offline">Tracker revoked</span>}
           {tab === "users" && item.name && <span>{item.email}</span>}
           {tab === "vehicles" && item.registration && <span>{item.registration}</span>}
           {tab === "devices" && item.name !== item.id &&
@@ -155,7 +168,7 @@ export function Administration({token}: {token: string}) {
           {item.enabled === false && <span className="status offline">Disabled</span>}
         </div>
         <div className="admin-card-actions">
-          <button type="button" className="secondary" disabled={busy || item.automatic_link} onClick={() => show(item)}
+          <button type="button" className="secondary" disabled={busy || item.automatic_link || item.phone_tracker} onClick={() => show(item)}
             title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => {
             setFormOpen(false); setRecordTarget(undefined); setMessage(""); setPhotoTarget(item);
@@ -164,7 +177,11 @@ export function Administration({token}: {token: string}) {
             <button type="button" className="secondary" disabled={busy} onClick={() => {
               setFormOpen(false); setPhotoTarget(undefined); setRecordTarget(item); setMessage("");
             }}>{tab === "users" ? "Employee profile" : "Permits & documents"}</button>}
-          <button type="button" className="secondary" disabled={busy || item.automatic_link} onClick={() => void remove(item)}>Delete</button>
+          {item.phone_tracker
+            ? <button type="button" className="secondary" disabled={busy || !!item.tracker_revoked_at}
+                onClick={() => void revokeTracker(item)}>Revoke tracker</button>
+            : <button type="button" className="secondary" disabled={busy || item.automatic_link}
+                onClick={() => void remove(item)}>Delete</button>}
         </div>
       </article>;
     })}</div>

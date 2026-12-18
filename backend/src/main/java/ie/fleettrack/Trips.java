@@ -21,9 +21,12 @@ class Trips {
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
-    Trips(JdbcTemplate db, ObjectMapper json) {
+    private final PhoneGps phoneGps;
+
+    Trips(JdbcTemplate db, ObjectMapper json, PhoneGps phoneGps) {
         this.db = db;
         this.json = json;
+        this.phoneGps = phoneGps;
     }
 
     record Plan(String vehicleId, long driverUserId, String origin, String destination, List<String> stops,
@@ -309,8 +312,8 @@ class Trips {
     @Transactional
     void start(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Start action) {
         if (action.browser() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        String deviceId = PhoneGps.device(jwt, action.browser());
         String org = lockSchedule(jwt);
+        String deviceId = phoneGps.requireOwnDevice(jwt,action.browser());
         try {
             int updated = db.update("""
                 UPDATE trips t SET started_at=COALESCE(t.started_at,now()), gps_device_id=d.id

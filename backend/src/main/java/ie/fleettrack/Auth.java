@@ -83,6 +83,7 @@ class Auth {
             .claim("org", user.get("organization_id")).claim("role", user.get("role"))
             .claim("uid", user.get("id")).build();
         return Map.of("token", encoder.encode(JwtEncoderParameters.from(
-            JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue(), "role", (String) user.get("role"));
+            JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue(), "role", (String) user.get("role"),
+            "accountId", user.get("id").toString(), "organizationId", (String) user.get("organization_id"));
     }
 }

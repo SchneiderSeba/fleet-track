@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { createServer } from "vite";
 
 const server = await createServer({configFile:false,server:{middlewareMode:true,ws:false},appType:"custom"});
-const { PhoneOutbox, openPhoneDatabase } = await server.ssrLoadModule("/src/phoneOutbox.ts");
+const { PhoneOutbox, openPhoneDatabase, legacyBrowser } = await server.ssrLoadModule("/src/phoneOutbox.ts");
 const { syncOutbox } = await server.ssrLoadModule("/src/phoneSync.ts");
 after(() => server.close());
 
@@ -12,9 +12,10 @@ const fix = {
   recordedAt:"2026-01-15T10:00:00Z",latitude:53.35,longitude:-6.26,accuracy:4,speed:null,heading:null,altitude:null
 };
 const now = "2026-01-15T10:05:00Z";
+const owner = (accountId,organizationId="demo") => ({accountId,organizationId});
 
-test("reload and sign-in recover queued fixes, signal changes and original shift closure",async () => {
-  const account = "one@example.test";
+test("same account ID after sign-in or email change recovers fixes and shift closure",async () => {
+  const account = owner("1");
   let db = await openPhoneDatabase();
   let q = new PhoneOutbox(db,account);
   await q.initialize();
@@ -33,7 +34,7 @@ test("reload and sign-in recover queued fixes, signal changes and original shift
   db.close();
 
   db = await openPhoneDatabase();
-  q = new PhoneOutbox(db,"ONE@example.test");
+  q = new PhoneOutbox(db,owner("1"));
   await q.initialize();
   const snap = await q.snapshot();
   assert.equal(snap.browser,browser);
@@ -48,7 +49,7 @@ test("reload and sign-in recover queued fixes, signal changes and original shift
   await assert.rejects(q.startId());
   assert.equal(await q.enqueuePosition(fix),undefined);
 
-  const other = new PhoneOutbox(db,"other@example.test");
+  const other = new PhoneOutbox(db,owner("2"));
   await other.initialize();
   assert.equal((await other.snapshot()).pendingPositions,0);
   assert.equal((await other.snapshot()).stop,undefined);
@@ -64,20 +65,32 @@ test("reload and sign-in recover queued fixes, signal changes and original shift
   db.close();
 });
 
-test("migration keeps the original browser, sequence, event and pending closure",async () => {
+test("email-based records stay on disk; stable identity keeps queues separate",async () => {
   const db = await openPhoneDatabase();
-  const q = new PhoneOutbox(db,"legacy@example.test");
-  const legacy = {browser:"existing-browser",order:88,positions:[{...fix,eventId:"legacy-event",sequence:84}],
-    stop:{id:"old-shift",endedAt:now}};
-  await q.initialize(legacy);
-  await q.initialize(legacy);
-  assert.equal((await q.snapshot()).browser,"existing-browser");
-  assert.equal((await q.snapshot()).pendingPositions,1);
-  assert.equal((await q.batch())[0].id,"legacy-event");
-  await q.acknowledge("stop:old-shift");
-  const id = await q.startId();
-  await q.markStarted(id,"new-shift",false);
-  assert.ok((await q.enqueuePosition(fix)).sequence > 88);
+  const email = "reassigned@example.test";
+  const oldBrowser = crypto.randomUUID();
+  const tx = db.transaction(["accounts","outbox"],"readwrite");
+  tx.objectStore("accounts").put({account:email,browser:oldBrowser,order:84,confirmed:0,shift:"old-shift"});
+  tx.objectStore("outbox").put({account:email,id:"legacy-event",order:84,kind:"position",data:{...fix,eventId:"legacy-event",sequence:84}});
+  await new Promise((ok,fail) => {tx.oncomplete=ok; tx.onabort=fail;});
+  const noStorage = {getItem: () => { throw new Error("Unavailable"); }};
+  assert.equal(await legacyBrowser(db,email,noStorage),oldBrowser);
+  const oldOwner = new PhoneOutbox(db,owner("5"));
+  const newOwner = new PhoneOutbox(db,owner("6"));
+  const otherOrg = new PhoneOutbox(db,owner("5","second"));
+  for (const q of [oldOwner,newOwner,otherOrg]) {
+    await q.initialize();
+    assert.notEqual((await q.snapshot()).browser,oldBrowser);
+    assert.deepEqual(await q.batch(),[]);
+  }
+  await oldOwner.markStarted(await oldOwner.startId(),"new-shift",false);
+  const point = await oldOwner.enqueuePosition(fix);
+  assert.equal((await oldOwner.batch()).at(-1).id,point.eventId);
+  assert.equal((await newOwner.snapshot()).pendingPositions,0);
+  assert.equal((await otherOrg.snapshot()).pendingPositions,0);
+  const old = db.transaction("outbox").objectStore("outbox").get([email,"legacy-event"]);
+  const row = await new Promise((ok,fail) => {old.onsuccess=()=>ok(old.result); old.onerror=fail;});
+  assert.equal(row.data.sequence,84);
   db.close();
 });
 
@@ -85,7 +98,7 @@ test("network loss, new token, and 200 without persistence do not clear saved re
   const originalFetch = globalThis.fetch;
   t.after(() => {globalThis.fetch = originalFetch;});
   let db = await openPhoneDatabase();
-  const account = "retry@example.test";
+  const account = owner("3");
   let q = new PhoneOutbox(db,account);
   await q.initialize();
   await q.markStarted(await q.startId(),"shift-retry",false);
@@ -129,7 +142,7 @@ test("permanent invalid entries are retained without starving valid records",asy
   const originalFetch = globalThis.fetch;
   t.after(() => {globalThis.fetch = originalFetch;});
   const db = await openPhoneDatabase();
-  const q = new PhoneOutbox(db,"rejected@example.test");
+  const q = new PhoneOutbox(db,owner("4"));
   await q.initialize();
   await q.markStarted(await q.startId(),"shift-bad",false);
   const bad = await q.enqueuePosition(fix);

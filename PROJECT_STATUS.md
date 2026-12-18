@@ -6,6 +6,8 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Completado
 
+- Identidad GPS (punto 1 de la revisión): V20 separa las colas por cuenta y organización, mantiene los dispositivos verificables y permite revocar sin borrar historial. La cola antigua se conserva en cuarentena local. Probado localmente con PostgreSQL 17/PostGIS, Redis y un doble del transporte Traccar. Pendiente el piloto físico y el despliegue de esta rama.
+
 - Puntos 17–19 implementados en la rama `feat/inventory-equipment-purchasing`: inventario por depósito/vehículo, equipos serializados, proveedores, entregas parciales, alertas y coste de consumo. Las V17–V19 se aplicaron en PostgreSQL 17/PostGIS y las pruebas HTTP cubrieron saldos, concurrencia, aislamiento, evidencia privada y recepción idempotente. Producción sin cambios.
 
 - Usuarios unificados con exactamente ADMIN y DRIVER (V6). Se verificaron cuentas antiguas, bloqueo de OPERATOR migrado, asignaciones y aislamiento entre organizaciones. Se conserva el directorio antiguo como referencia. Las sesiones requieren nuevo inicio de sesión por el identificador de usuario en JWT.

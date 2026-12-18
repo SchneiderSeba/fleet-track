@@ -22,6 +22,8 @@ El backend calcula el dispositivo con organización, correo y navegador. El móv
 - Migrar la cola antigua únicamente cuando pueda comprobarse su propietario. Si hay ambigüedad, conservarla pendiente de revisión sin reenviarla.
 - **Cierre** — Cambiar el correo con lecturas pendientes y comprobar que la misma persona puede sincronizarlas una vez. Una segunda cuenta que reciba ese correo en el mismo teléfono debe empezar con su propia cola.
 
+**Seguimiento:** V20 implementa este cambio en una rama de revisión. Las colas antiguas sin propietario verificable permanecen en el navegador; ver el [ADR de identidad del GPS](adr/0011-phone-tracker-ownership.md).
+
 ### Alta · El cambio de contraseña deja sesiones anteriores activas
 
 [Auth.java:81](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/Auth.java#L81), [AccountAccess.java:13](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/AccountAccess.java#L13) y [LiveUpdates.java:54](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/LiveUpdates.java#L54).

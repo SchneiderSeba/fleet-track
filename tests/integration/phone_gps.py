@@ -49,7 +49,7 @@ def test_phone_gps():
     for path, body, session in (
         ("/vehicles", None, driver),
         ("/admin/users", None, driver),
-        (f"/phone/devices/{uuid.uuid4()}", {}, admin),
+        (f"/phone/trackers/{uuid.uuid4()}", {}, admin),
     ):
         try:
             api(path, body, session["token"])
@@ -59,7 +59,7 @@ def test_phone_gps():
             raise AssertionError(f"Unexpected access to {path}")
     token = driver["token"]
     browser = uuid.uuid4()
-    path = f"/phone/devices/{browser}"
+    path = f"/phone/trackers/{browser}"
     device = api(path, {}, token)["deviceId"]
     sample = {"eventId": str(uuid.uuid4()), "sequence": 1,
               "recordedAt": dt.datetime.now(dt.timezone.utc).isoformat(),

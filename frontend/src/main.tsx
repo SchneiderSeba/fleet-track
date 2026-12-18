@@ -24,7 +24,7 @@ type Vehicle = Point & { id: string; device_id: string | null; device_name?: str
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
-type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"};
+type Session = {email: string; token: string; role: "ADMIN" | "DRIVER"; organizationId: string; accountId: string};
 const queryClient = new QueryClient();
 const pages = ["Overview", "Trip history", "Reconstruction", "Simulation", "Administration", "Trips", "Work hours", "Alerts", "Inventory"];
 const pageIcons: IconName[] = ["layout", "history", "route", "play", "settings", "navigation", "clock", "alert", "layers"];
@@ -56,9 +56,12 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
     setBusy(true);
     setError("");
     try {
-      const { token, role } = await api<Pick<Session, "token" | "role">>("/login", undefined,
+      const { token, role, organizationId, accountId } = await api<Omit<Session, "email">>("/login", undefined,
         { method: "POST", body: JSON.stringify({ email, password }) });
-      onLogin({ email, token, role });
+      if (role === "DRIVER" && (!organizationId || !/^[1-9][0-9]*$/.test(accountId))) {
+        throw new Error("FleetTrack is updating. Reload this page and try again.");
+      }
+      onLogin({ email, token, role, organizationId, accountId });
     } catch (error) {
       setError((error as Error).message);
     } finally { setBusy(false); }
@@ -329,7 +332,8 @@ function App() {
   const sessionKey = "fleettrack-session-v2";
   const [session, setSession] = useState<Session | null>(() => {
     const stored = JSON.parse(sessionStorage.getItem(sessionKey) || "null") as Session | null;
-    return stored?.role === "ADMIN" || stored?.role === "DRIVER" ? stored : null;
+    return stored?.role === "ADMIN"
+      || (stored?.role === "DRIVER" && stored.organizationId && /^[1-9][0-9]*$/.test(stored.accountId)) ? stored : null;
   });
   useEffect(() => {
     if (!session) return;
@@ -341,7 +345,7 @@ function App() {
     sessionStorage.setItem(sessionKey, JSON.stringify(value)); setSession(value);
   }} />;
   if ((session.role === "DRIVER") !== mobile) return null;
-  if (mobile) return <Phone token={session.token} account={session.email} signOut={signOut} />;
+  if (mobile) return <Phone key={session.token} token={session.token} organizationId={session.organizationId} accountId={session.accountId} email={session.email} signOut={signOut} />;
   return <ControlRoom session={session} signOut={signOut} />;
 }
 

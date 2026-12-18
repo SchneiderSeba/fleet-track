@@ -32,6 +32,10 @@ jobs:
           docker compose cp tests/integration/phone_vehicle_link.py simulator:/tmp/phone_vehicle_link.py
           docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/phone_vehicle_link.py
           docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 simulator python /tmp/trip_replay.py
+      - run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/phone_identity_legacy.sql
+          docker compose cp tests/integration/phone_identity.py simulator:/tmp/phone_identity.py
+          docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 -e FLEET_TEST_LEGACY_TRACKER=1 simulator python /tmp/phone_identity.py
       - run: python3 tests/integration/phone_gps.py
         env:
           FLEET_TEST_CROSS_ORG: '1'

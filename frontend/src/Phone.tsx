@@ -8,7 +8,7 @@ import { WorkHours } from "./WorkHours";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./Theme";
 import { MyFleetProfile } from "./FleetRecords";
-import { clearLegacy, importLegacy, openPhoneDatabase, PhoneOutbox } from "./phoneOutbox";
+import { legacyBrowser, openPhoneDatabase, PhoneOutbox } from "./phoneOutbox";
 import type { GpsFix, Snapshot } from "./phoneOutbox";
 import { phoneDevice, pulseDevice, pulseShift, registerPhone as enrollPhone, startShift, syncOutbox, type PhoneDevice } from "./phoneSync";
 
@@ -16,12 +16,15 @@ type Gps = "Paused" | "Waiting for GPS" | "GPS fix available" | "No GPS signal" 
 type Connection = "Offline" | "Network available" | "FleetTrack unavailable" | "Sign-in required";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
-export function Phone({ token, account, signOut }: {token: string; account: string; signOut: () => void}) {
+export function Phone({ token, organizationId, accountId, email, signOut }:
+  {token: string; organizationId: string; accountId: string; email: string; signOut: () => void}) {
   const query = useQueryClient();
   const outbox = useRef<PhoneOutbox>();
   const watch = useRef<number>();
   const enrolling = useRef<Promise<string>>();
   const registered = useRef(false);
+  const legacyHint = useRef<string>();
+  const revoked = useRef(false);
   const mounted = useRef(false);
   const lastTimestamp = useRef(0);
   const kick = useRef<() => void>(() => {});
@@ -39,6 +42,14 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
   const [shellReady,setShellReady] = useState(false);
   const [last,setLast] = useState<GpsFix>();
 
+  function showRevocation() {
+    revoked.current = true;
+    clearWatch();
+    setActive(false);
+    setGps("Paused");
+    setSyncIssue("This tracker was revoked. Saved readings remain on this phone. Contact your fleet administrator.");
+  }
+
   function clearWatch() {
     if (watch.current !== undefined) navigator.geolocation.clearWatch(watch.current);
     watch.current = undefined;
@@ -52,14 +63,16 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
 
   async function registerPhone(attach=false): Promise<string> {
     const current = await outbox.current?.snapshot();
+    if (revoked.current) throw new Error("This tracker was revoked. Contact your fleet administrator.");
     if (!current) throw new Error("Open this page over HTTPS and enable browser storage.");
     if (enrolling.current) {
       if (!attach) return enrolling.current;
       await enrolling.current;
     }
     if (!attach && registered.current) return current.browser;
-    enrolling.current = enrollPhone(token,current.browser,attach).then(info => {
+    enrolling.current = enrollPhone(token,current.browser,attach,legacyHint.current).then(info => {
       registered.current = true;
+      legacyHint.current = undefined;
       if (mounted.current) setDevice(info);
       return current.browser;
     }).finally(() => { enrolling.current = undefined; });
@@ -82,6 +95,10 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
 
     function issue(error: unknown) {
       if (disposed) return;
+      if (error instanceof ApiError && error.status === 410) {
+        showRevocation();
+        return;
+      }
       const auth = error instanceof ApiError && [401,403].includes(error.status);
       const lost = !navigator.onLine;
       setNetwork(lost ? "Offline" : auth ? "Sign-in required" : "FleetTrack unavailable");
@@ -95,17 +112,17 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       running = true;
       try {
         const before = await current.snapshot();
-        const pulsing = watch.current !== undefined && before.shift && !before.stop && Date.now() >= nextPulse;
-        if (pulsing) {
+        const pulsing = watch.current !== undefined && before.shift && !before.stop && !revoked.current && Date.now() >= nextPulse;
+        if (pulsing && !revoked.current) {
           nextPulse = Date.now() + 10_000;
           await registerPhone(true);
         }
-        if (before.pendingPositions || before.pendingSignals || before.stop) {
-          const result = await syncOutbox(current,token,registerPhone);
+        if (before.stop || (!revoked.current && (before.pendingPositions || before.pendingSignals))) {
+          const result = await syncOutbox(current,token,registerPhone,!revoked.current);
           if (disposed) return;
           const after = await refresh();
           if (before.stop && !after?.stop) void query.invalidateQueries({queryKey:["work-hours",false]});
-          setSyncIssue(result.closureError ? "Shift closure is still saved here. Verify this phone’s date and time or ask an administrator."
+          if (!revoked.current) setSyncIssue(result.closureError ? "Shift closure is still saved here. Verify this phone’s date and time or ask an administrator."
             : result.waiting ? "Waiting for the server to confirm the saved readings." : "");
           // Unconfirmed positions are retried; they are never removed on a 200 without committed=true.
           if (result.waiting || result.closureError) retryAt = Date.now() + 4000;
@@ -148,23 +165,16 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
     async function restore() {
       db = await openPhoneDatabase();
       if (disposed) { db.close(); return; }
-      const queue = new PhoneOutbox(db,account);
-      let legacy;
-      try { legacy = importLegacy(localStorage,account); }
-      catch (error) {
-        // If a former queue is unreadable, keep it intact and surface the problem.
-        if (error instanceof SyntaxError || error instanceof Error && error.name !== "SecurityError") throw error;
-      }
-      await queue.initialize(legacy);
+      const queue = new PhoneOutbox(db,{organizationId,accountId});
+      await queue.initialize();
+      try { legacyHint.current = await legacyBrowser(db,email,localStorage); }
+      catch { /* Legacy metadata is optional; do not block access to the stable queue. */ }
       if (disposed) return;
       outbox.current = queue;
-      if (legacy) {
-        try {clearLegacy(localStorage,account);} catch { /* Imported records are already durable. */ }
-      }
       const current = await refresh();
       if (current && navigator.onLine) void phoneDevice(token,current.browser).then(info => {
         if (!disposed && !registered.current) setDevice(info);
-      }).catch(() => { /* An offline-capable login does not require the metadata lookup. */ });
+      }).catch(error => { if (error instanceof ApiError && error.status === 410) issue(error); });
       void flush();
     }
     void restore().catch(error => {
@@ -177,7 +187,7 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       window.removeEventListener("online",online);
       window.removeEventListener("offline",offline);
     };
-  },[account,token]);
+  },[organizationId,accountId,email,token]);
 
   async function stop() {
     const current = outbox.current;
@@ -201,6 +211,7 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
   async function start() {
     const current = outbox.current;
     if (!current || operation.current || watch.current !== undefined) return;
+    if (revoked.current) return;
     if (!navigator.geolocation) {setMessage("This browser does not support GPS location.");return;}
     operation.current = true;
     setBusy(true);
@@ -208,8 +219,9 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
     try {
       const saved = await current.snapshot();
       if (saved.stop) throw new Error("Sync your pending shift closure before starting again.");
+      if (navigator.onLine) await registerPhone(true);
+      else if (!saved.shift) throw new Error("Connect to the Internet to open or resume a shift.");
       if (!saved.shift) {
-        if (!navigator.onLine) throw new Error("Connect to the Internet to open or resume a shift.");
         const id = await current.startId();
         await refresh();
         const opened = await startShift(token,id);
@@ -262,7 +274,10 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       },{enableHighAccuracy:true,maximumAge:1000,timeout:15_000});
       kick.current();
     } catch (error) {
-      if (mounted.current) setMessage(errorText(error));
+      if (mounted.current) {
+        if (error instanceof ApiError && error.status === 410) showRevocation();
+        else setMessage(errorText(error));
+      }
     } finally {operation.current = false;if (mounted.current) setBusy(false);}
   }
 
@@ -302,15 +317,15 @@ export function Phone({ token, account, signOut }: {token: string; account: stri
       {!!snapshot?.pendingSignals && <p>GPS events awaiting sync: {snapshot.pendingSignals}</p>}
       {!!snapshot?.rejected && <p className="error">Rejected GPS entries kept on this phone: {snapshot.rejected}. Contact an administrator.</p>}
       {snapshot && !snapshot.stop && <>
-        {!active && <button className="primary" disabled={busy || storageFailed} onClick={() => void start()}>
+        {!active && <button className="primary" disabled={busy || storageFailed || revoked.current} onClick={() => void start()}>
           {snapshot.shift || snapshot.startRequest ? "Resume sharing GPS" : "Start sharing GPS"}</button>}
         {snapshot.shift && <button className={active ? "primary danger with-icon" : "secondary"} disabled={busy} onClick={() => void stop()}>
           {active && <Icon name="stop" />}{active ? "Stop sharing" : "End shift"}</button>}
       </>}
-      {(snapshot?.stop || !!snapshot?.pendingPositions || !!snapshot?.pendingSignals) && navigator.onLine &&
+      {(snapshot?.stop || (!revoked.current && (!!snapshot?.pendingPositions || !!snapshot?.pendingSignals))) && navigator.onLine &&
         <button className="secondary" onClick={() => kick.current()}>Sync now</button>}
       <p>{shellReady ? "This page is ready to reopen offline." : "Open this page while online before you need offline access."}
-        {" "}Keep this page in the foreground while sharing. Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records.</p>
+        {" "}Keep this page in the foreground while sharing. Signing out or reloading pauses capture. Use the same account on this phone to recover unsent records. Older email-based queues are kept on this phone but are not sent automatically.</p>
       <MyFleetProfile token={token} />
       <WorkHours token={token} />
       <EquipmentPanel token={token} />

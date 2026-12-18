@@ -100,3 +100,8 @@ FLEET_TEST_INVENTORY=1 python3 tests/integration/purchasing.py
 ```
 
 Si PostgreSQL no publica un puerto en Compose, ejecutá la tercera suite con el cliente `psql` dentro de la red de pruebas o contra una instalación local aislada. Las pruebas cubren transferencias 10→7+3, rechazo de sobregiro concurrente, permisos, evidencia privada, exclusión de equipos dañados y recepción repetida de 6 de 10 sin aumentar dos veces el inventario.
+
+### Identidad del teléfono (V20)
+
+`npm run test:phone` comprueba que la clave estable conserva la cola tras un cambio de correo, que las cuentas y organizaciones mantienen colas separadas y que los registros antiguos permanecen intactos sin enviarse.
+En una pila de prueba descartable, ejecutá `python3 tests/integration/phone_identity.py`. Verifica registro y vínculo estable después de un cambio de correo, nueva cuenta aislada, confirmación idempotente y revocación sin pérdida de historial. Cargá `tests/integration/trip_organizations.sql` y definí `FLEET_TEST_CROSS_ORG=1` para incluir el control de otro administrador. Cargá también `tests/integration/phone_identity_legacy.sql` y activá `FLEET_TEST_LEGACY_TRACKER=1` para comprobar una adopción verificada del ID histórico. No ejecutar contra producción.

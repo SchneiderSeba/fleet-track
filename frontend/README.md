@@ -119,3 +119,8 @@ se actualizan cada cinco segundos y no envían notificaciones externas.
 El panel **Inventory** del administrador tiene tres pestañas: **Stock** para catálogo, ubicaciones, movimientos y coste de consumo de vehículos; **Equipment** para registrar y asignar series; y **Purchasing** para proveedores, pedidos y recepciones parciales. Tras un error de red, reintentar una misma recepción en la misma pestaña conserva su identificador.
 
 **My equipment**, en `/driver`, solo muestra las asignaciones del conductor autenticado. Puede confirmar recepción y devolución, indicar estado y adjuntar una foto opcional; requiere conexión. **Alerts → Inventory alerts** comparte el filtro abierto/cerrado con los incidentes operativos.
+
+### Identidad estable de Driver GPS
+
+Tras actualizar, reabrí `/driver` con Internet y volvé a iniciar sesión si la sesión es anterior al cambio. La cola nueva se conserva por organización y cuenta, también cuando se modifica el correo, y solo elimina lecturas confirmadas por el servidor. Un correo reutilizado no abre la cola de la cuenta anterior.
+Las colas antiguas con clave de correo quedan intactas en IndexedDB o en el almacenamiento anterior y no se muestran ni se reenvían con la cuenta nueva: no guardaban prueba del titular de cada lectura. No borres datos del navegador si necesitás revisarlas. Antes de actualizar un entorno con datos reales, sincronizá las colas antiguas que aún tengan un titular conocido y verificá la confirmación. Si una inscripción se revoca, la vista pausa la captura cuando se entera, conserva la cola y sigue permitiendo cerrar una jornada existente.

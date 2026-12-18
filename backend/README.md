@@ -45,9 +45,9 @@ Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](.
 
 ## Recuperación de telemetría móvil
 
-- `POST /api/phone/devices/{browser}/positions` confirma `committed: true` solo cuando el punto ya existe en PostgreSQL. Reintentar el mismo `eventId` conserva la deduplicación del flujo Traccar.
-- `POST /api/phone/devices/{browser}/signal-events` guarda transiciones `LOST` / `VALID` sin asumir coordenadas. Responde `committed: true` tras persistir o reconocer el mismo evento. Rechaza estados inválidos y dispositivos de otra cuenta.
-- `POST /api/phone/devices/{browser}/heartbeat` recibe `synced` para mostrar que el teléfono sigue enviando su cola o que ya ha terminado. Una lectura aislada actualiza la última conexión, pero no cambia un estado de sincronización anunciado como pendiente. El pulso de conectividad no requiere un punto GPS.
+- `POST /api/phone/trackers/{browser}/positions` confirma `committed: true` solo cuando el punto ya existe en PostgreSQL. Reintentar el mismo `eventId` conserva la deduplicación del flujo Traccar.
+- `POST /api/phone/trackers/{browser}/signal-events` guarda transiciones `LOST` / `VALID` sin asumir coordenadas. Responde `committed: true` tras persistir o reconocer el mismo evento. Rechaza estados inválidos y dispositivos de otra cuenta.
+- `POST /api/phone/trackers/{browser}/heartbeat` recibe `synced` para mostrar que el teléfono sigue enviando su cola o que ya ha terminado. Una lectura aislada actualiza la última conexión, pero no cambia un estado de sincronización anunciado como pendiente. El pulso de conectividad no requiere un punto GPS.
 
 ## Horas de trabajo
 
@@ -67,7 +67,7 @@ Si una lectura persistida cae entre las dos anclas, ambos históricos excluyen i
 
 ## Asociación del teléfono con el vehículo
 
-- `GET /api/phone/devices/{browser}` consulta el nombre del dispositivo y del vehículo del conductor sin crear registros ni abrir jornadas. `POST /api/phone/devices/{browser}?attach=true` puede vincular el teléfono autenticado al único vehículo actualmente asignado si está libre. Un POST sin `attach` conserva la sincronización de registros sin intentar vincular. Los identificadores existentes se conservan para Traccar, IndexedDB y deduplicación.
+- `GET /api/phone/trackers/{browser}` consulta el nombre del dispositivo y del vehículo del conductor sin crear registros ni abrir jornadas. `POST /api/phone/trackers/{browser}?attach=true` puede vincular el teléfono autenticado al único vehículo actualmente asignado si está libre. Un POST sin `attach` conserva la sincronización de registros sin intentar vincular. Los dispositivos anteriores conservan el identificador de Traccar cuando se verifica su titularidad (V20).
 - El vínculo persiste entre sesiones. La cuenta debe estar activa, ser conductora y pertenecer a la misma organización. El segundo navegador, un GPS fijo existente y las asignaciones ambiguas no producen reemplazos. Si Administración quita o cambia el conductor o deshabilita su cuenta, se cierra el período automático; no se modifica una asignación de hardware.
 - `GET /api/admin/devices` entrega `name`, `vehicle_id`, `vehicle_name` y `automatic_link`. El panel y la ficha usan el mismo nombre abreviado `Driver phone XXXX`. El vehículo independiente de un teléfono vinculado queda disponible para consultar su historial previo, pero no se cuenta como otro vehículo en vivo.
 - El historial de vehículos usa períodos de captura. Los puntos anteriores al enlace, aunque lleguen tarde, no pasan al vehículo. Tampoco se dibujan reconstrucciones que atraviesen un cambio de vínculo. El historial de un viaje conserva la identidad que se registró al iniciarlo.
@@ -127,3 +127,9 @@ del simulador retirados, fuera del número configurado o con la simulación paus
 `/api/admin/purchasing` registra proveedores, pedidos de un artículo no serializado con precio unitario EUR y fecha prevista, y entregas parciales con una clave UUID estable por confirmación. No envía pedidos ni efectúa pagos. `/api/admin/alerts/inventory` consulta y reconoce alertas por existencias bajas. La reconciliación programada cierra el incidente al alcanzar el mínimo.
 
 El consumo desde una ubicación de vehículo conserva su coste medio ponderado si hay una valoración conocida. Los consumos sin precio se presentan como no valorados y no se agregan automáticamente a los costes de viaje.
+
+### Identidad del teléfono GPS (V20)
+
+El inicio de sesión devuelve `organizationId` y `accountId` como texto. Driver GPS usa `/api/phone/trackers/{browser}`. La API comprueba propietario, organización, navegador y revocación en registro, posiciones, señales, heartbeat e inicio de viaje; no se autoriza el envío por presentar un ID de dispositivo. El correo sigue siendo el inicio de sesión, no la identidad del GPS.
+Un dispositivo anterior conserva su ID de Traccar cuando se presenta el navegador anterior y el historial de vínculos confirma un único propietario, con la cuenta actual. No se reasignan posiciones ni vínculos históricos. Si no puede confirmarse el dispositivo, se registra uno nuevo sin reemplazar el que esté asignado al vehículo. El administrador puede revocar el anterior desde **Administration → Devices** tras comprobarlo.
+**Revoke tracker** cierra el vínculo actual y bloquea la telemetría de esa inscripción sin borrar posiciones ni impedir el cierre de una jornada del titular. El registro queda revocado: volver a iniciar sesión no lo reactiva. Para sustituirlo, usar otro perfil de navegador o teléfono tras verificar que no queden datos que deba conservar el original.

@@ -16,3 +16,5 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 - [0009 · Centro de alertas operativas](0009-operational-alerts.md)
 
 - [0010: inventario transaccional y equipos serializados](0010-fleet-inventory.md)
+
+- [0011 · Identidad estable del teléfono GPS](0011-phone-tracker-ownership.md)

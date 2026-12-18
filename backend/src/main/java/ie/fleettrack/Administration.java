@@ -54,8 +54,11 @@ class Administration {
         Resource resource = Resource.parse(type);
         if (resource == Resource.DEVICES) return db.queryForList("""
             SELECT d.id,fleet_device_label(d.id) AS name,v.id AS vehicle_id,v.name AS vehicle_name,
-              l.device_id IS NOT NULL AS automatic_link,d.card_photo_revision
+              l.device_id IS NOT NULL AS automatic_link,d.card_photo_revision,
+              (d.id<>fleet_device_label(d.id) AND d.id=d.vehicle_id) OR t.device_id IS NOT NULL AS phone_tracker,
+              t.revoked_at AS tracker_revoked_at
             FROM devices d LEFT JOIN phone_vehicle_links l ON l.device_id=d.id AND l.unlinked_at IS NULL
+            LEFT JOIN phone_trackers t ON t.device_id=d.id AND t.organization_id=d.organization_id
             JOIN vehicles v ON v.organization_id=d.organization_id AND v.id=coalesce(l.vehicle_id,d.vehicle_id)
             WHERE d.organization_id=? ORDER BY name,d.id
             """,jwt.getClaimAsString("org"));
@@ -107,6 +110,9 @@ class Administration {
                         registration(asset.registration()),FleetRecords.optional(asset.make(),80),FleetRecords.optional(asset.model(),80));
                 }
                 case DEVICES -> {
+                    if (id.matches("phone-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,"Driver GPS manages this tracker");
+                    }
                     var automatic = db.queryForList("""
                         SELECT vehicle_id FROM phone_vehicle_links
                         WHERE organization_id=? AND device_id=? AND unlinked_at IS NULL
@@ -183,6 +189,33 @@ class Administration {
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
+    @PostMapping("/devices/{id}/revoke-tracker")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void revokeTracker(@AuthenticationPrincipal Jwt jwt,@PathVariable String id) {
+        Tracking.requireAdmin(jwt);
+        String org = jwt.getClaimAsString("org");
+        long actor = ((Number)jwt.getClaims().get("uid")).longValue();
+        PhoneVehicleLinks.lock(db,org);
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM devices WHERE organization_id=? AND id=? AND vehicle_id=id
+                            AND fleet_device_label(id)<>id)
+            """,Boolean.class,org,id))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        int changed = db.update("""
+            INSERT INTO phone_trackers(device_id,organization_id,revoked_at,revoked_by)
+            VALUES (?,?,clock_timestamp(),?) ON CONFLICT(device_id) DO UPDATE
+            SET revoked_at=clock_timestamp(),revoked_by=excluded.revoked_by
+            WHERE phone_trackers.organization_id=excluded.organization_id AND phone_trackers.revoked_at IS NULL
+            """,id,org,actor);
+        if (changed==0) return;
+        db.update("""
+            UPDATE phone_vehicle_links SET unlinked_at=clock_timestamp()
+            WHERE organization_id=? AND device_id=? AND unlinked_at IS NULL
+            """,org,id);
+        db.update("DELETE FROM device_heartbeat WHERE device_id=?",id);
+        tracking.audit(jwt,"revoke:phone-tracker:"+id);
+    }
+
     @DeleteMapping("/{type}/{id}")
     @Transactional
     void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String type, @PathVariable String id) {
@@ -195,6 +228,12 @@ class Administration {
                 SELECT EXISTS (SELECT 1 FROM simulator_slots WHERE device_id=? AND state<>'RETIRED')
                 """,Boolean.class,id))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Delete simulator-generated assets from Simulation");
+        }
+        if (resource == Resource.DEVICES && Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM devices WHERE organization_id=? AND id=?
+                            AND vehicle_id=id AND fleet_device_label(id)<>id)
+            """,Boolean.class,org,id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Revoke the tracker to preserve its history");
         }
         try {
             int changed = resource == Resource.USERS

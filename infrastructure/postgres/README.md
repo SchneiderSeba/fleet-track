@@ -50,3 +50,5 @@ viajes ni observaciones GPS existentes.
 V17 incorpora catálogo, ubicaciones por depósito o vehículo, saldos y movimientos auditables. `inventory_change` bloquea el artículo antes de modificar el saldo: los traslados son atómicos y no se permiten cantidades negativas. La valoración media se transfiere con el stock y no se inventa un precio cuando falta.
 
 V18 incorpora series y entregas; un índice parcial impide dos asignaciones activas para el mismo equipo. La devolución dañada no repone stock. V19 incorpora proveedores, pedidos, recepciones idempotentes por pedido y UUID, y alertas de stock con un único incidente abierto por artículo y organización. Las tres migraciones son aditivas.
+
+V20 añade `phone_trackers`: el registro de un teléfono relaciona organización, cuenta, navegador e ID de Traccar, guarda alta y revocación y conserva referencias históricas. No se rellenan los propietarios de dispositivos anteriores por coincidencia de correo ni se reescriben posiciones.

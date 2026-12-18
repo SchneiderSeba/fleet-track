@@ -47,7 +47,7 @@ def test_link():
     save = lambda vehicle_id, label, owner: api(f"/admin/vehicles/{vehicle_id}",
         {"name": label, "driverUserId": owner}, admin, "PUT")
     save(vehicle,name,uid)
-    phone, second = (f"/phone/devices/{uuid.uuid4()}" for _ in range(2))
+    phone, second = (f"/phone/trackers/{uuid.uuid4()}" for _ in range(2))
     info = api(phone, token=driver)
     assert info["vehicleName"] == name and info["vehicleLink"] == "UNLINKED"
     assert all(r["id"] != info["deviceId"] for r in api("/admin/devices", token=admin)), "Login lookup created a device"

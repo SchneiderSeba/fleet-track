@@ -115,7 +115,7 @@ def test_dispatch():
     replacement_trip = create(reusable)
 
     browser = str(uuid4())
-    api(f"/phone/devices/{browser}", {}, new_token)
+    api(f"/phone/trackers/{browser}", {}, new_token)
     expect_status(404, f"/phone/trips/{first}/start", {"browser": browser}, new_token)
     api(f"/phone/trips/{replacement_trip}/start", {"browser": browser}, new_token)
     api(f"/phone/trips/{replacement_trip}/start", {"browser": browser}, new_token)

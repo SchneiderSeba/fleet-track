@@ -13,12 +13,29 @@ type Payload =
 export type Entry = Payload & {account: string; id: string; order: number; rejected?: 1};
 type State = {account: string; browser: string; order: number; confirmed: number; gpsLost?: boolean;
   startRequest?: string; shift?: string; stop?: ShiftStop; lastCaptureAt?: string; lastLossAt?: string};
-type Legacy = {browser?: string; positions?: Position[]; order?: number; startRequest?: string; stop?: ShiftStop};
+export type PhoneAccount = Readonly<{organizationId: string; accountId: string}>;
 export type Snapshot = {browser: string; confirmed: number; pendingPositions: number; pendingSignals: number;
   rejected: number; shift?: string; startRequest?: string; stop?: ShiftStop};
 
 const LIMIT = 10_000;
-const accountKey = (account: string) => account.trim().toLowerCase();
+const accountKey = ({organizationId,accountId}: PhoneAccount) => {
+  if (!organizationId || !/^[1-9][0-9]*$/.test(accountId)) throw new Error("Sign in again before using GPS.");
+  return JSON.stringify(["owner-v2",organizationId,accountId]);
+};
+const isUuid = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+
+// Read only the old browser ID as a hint for the server registry. Old
+// email-keyed readings and closures have no immutable owner and stay untouched.
+export async function legacyBrowser(db: IDBDatabase,email: string,storage: Storage): Promise<string | undefined> {
+  const key = email.trim().toLowerCase();
+  const previous = await request(db.transaction("accounts").objectStore("accounts").get(key));
+  if (isUuid(previous?.browser)) return previous.browser;
+  try {
+    const id = storage.getItem("fleettrack-phone:" + key + ":id");
+    return isUuid(id) ? id : undefined;
+  } catch { return undefined; }
+}
 const request = <T>(item: IDBRequest<T>) => new Promise<T>((resolve,reject) => {
   item.onsuccess = () => resolve(item.result);
   item.onerror = () => reject(item.error);
@@ -39,7 +56,7 @@ export function openPhoneDatabase(factory = indexedDB): Promise<IDBDatabase> {
 
 export class PhoneOutbox {
   private account: string;
-  constructor(private db: IDBDatabase, account: string, private uuid = () => crypto.randomUUID()) {
+  constructor(private db: IDBDatabase, account: PhoneAccount, private uuid = () => crypto.randomUUID()) {
     this.account = accountKey(account);
   }
 
@@ -58,19 +75,10 @@ export class PhoneOutbox {
     }
   }
 
-  async initialize(legacy: Legacy = {}) {
-    return this.tx("readwrite",async (accounts,queue) => {
+  async initialize() {
+    return this.tx("readwrite",async accounts => {
       if (await request(accounts.get(this.account))) return;
-      const state: State = {
-        account:this.account,browser:legacy.browser ?? this.uuid(),order:0,confirmed:0,
-        startRequest:legacy.startRequest,shift:legacy.stop?.id,stop:legacy.stop
-      };
-      for (const data of legacy.positions ?? []) {
-        queue.put({account:this.account,id:data.eventId,order:++state.order,kind:"position",data} satisfies Entry);
-        state.order = Math.max(state.order,data.sequence);
-      }
-      state.order = Math.max(state.order,legacy.order ?? 0);
-      if (legacy.stop) this.add(state,queue,{kind:"stop",data:legacy.stop},"stop:" + legacy.stop.id);
+      const state: State = {account:this.account,browser:this.uuid(),order:0,confirmed:0};
       accounts.put(state);
     });
   }
@@ -212,19 +220,4 @@ export class PhoneOutbox {
       if (entry) queue.put({...entry,rejected:1});
     });
   }
-}
-
-export function importLegacy(storage: Storage,account: string): Legacy {
-  const key = "fleettrack-phone:" + accountKey(account);
-  const positions = JSON.parse(storage.getItem(key + ":queue") ?? "[]") as Position[];
-  if (!Array.isArray(positions)) throw new Error("The previous GPS queue could not be read.");
-  return {browser:storage.getItem(key + ":id") ?? undefined,positions,
-    order:Number(storage.getItem(key + ":sequence")) || 0,
-    startRequest:storage.getItem(key + ":shift-request") ?? undefined,
-    stop:JSON.parse(storage.getItem(key + ":stop") ?? "null") ?? undefined};
-}
-
-export function clearLegacy(storage: Storage,account: string) {
-  const key = "fleettrack-phone:" + accountKey(account);
-  for (const suffix of [":queue",":sequence",":shift-request",":stop"]) storage.removeItem(key + suffix);
 }

@@ -10,7 +10,7 @@ def test_phone_recovery():
     admin = api("/login", {"email": EMAIL, "password": PASSWORD})["token"]
     driver = api("/login", {"email": DRIVER_EMAIL, "password": DRIVER_PASSWORD})["token"]
     browser = str(uuid.uuid4())
-    path = f"/phone/devices/{browser}"
+    path = f"/phone/trackers/{browser}"
     device_id = api(path, {}, driver)["deviceId"]
     api(path+"/heartbeat", {"synced":False}, driver)
     now = dt.datetime.now(dt.timezone.utc)

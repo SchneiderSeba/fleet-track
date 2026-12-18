@@ -71,6 +71,7 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/work_hours_paging.py
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/work_hours.py
       - name: Verify paged dispatch and closed-route freshness
         env:
           FLEET_TEST_TRIP_PAGING: '1'

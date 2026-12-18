@@ -60,6 +60,8 @@ Para probar la interfaz con datos demo, seguí la [previsualización local](../R
 
 WorkHours.tsx muestra jornadas, interrupciones y correcciones. Administración accede desde Work hours; el conductor desde My work hours. Driver GPS abre una nueva jornada con conexión y conserva su identificador y hora de cierre en IndexedDB. Un cierre offline se reenvía con su hora original hasta confirmación. Recargar, cerrar la página o cerrar sesión detiene la captura sin cerrar la jornada; se puede reanudar manualmente, o finalizar una jornada local conocida, desde la misma cuenta en el mismo navegador.
 
+La pantalla de jornadas separa el acceso a la API (`workHoursApi`), la carga e invalidación (`useWorkHours`), la fila y el formulario. La página reciente y los detalles abiertos de un turno activo se actualizan como antes; las correcciones, revisión y registros de pago usan las mismas rutas.
+
 ## Recuperar datos después de un corte
 
 1. Abre `/driver` con conexión hasta que indique que se puede reabrir sin Internet. El service worker de la compilación de producción guarda solo la página pública y sus archivos estáticos. No guarda respuestas de API, claves ni credenciales.

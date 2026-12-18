@@ -15,6 +15,10 @@ def test_work_hours():
     with ThreadPoolExecutor(max_workers=2) as pool:
         starts=list(pool.map(lambda _:api('/phone/work-hours/start',{'id':key},driver),range(2)))
     assert starts[0]['id']==starts[1]['id']==key
+    started = starts[0]
+    assert set(started) == {"id","organization_id","user_id","started_at","ended_at","closure_received_at",
+        "gps_permission_denied","reviewed_at","reviewed_by","paid_at","paid_by","payment_reference"}
+    assert starts[0] == starts[1] and started["ended_at"] is None and started["paid_at"] is None
     path=f'/phone/work-hours/{key}'
     api(path+'/pulse',{},driver)
     expect_status(404,path+'/gps-permission-denied',{},other)

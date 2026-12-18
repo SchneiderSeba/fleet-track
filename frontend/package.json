@@ -8,7 +8,8 @@
     "test:phone": "node --test tests/phone*.test.mjs",
     "test:theme": "node --test tests/theme.test.mjs",
     "test:replay": "node --test tests/route-replay.test.mjs",
-    "test:trip-efficiency": "node --test tests/trip-efficiency.test.mjs"
+    "test:trip-efficiency": "node --test tests/trip-efficiency.test.mjs",
+    "test:work-hours": "node --test tests/work-hours.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.66.8",

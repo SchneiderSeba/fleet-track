@@ -1,5 +1,14 @@
 package ie.fleettrack;
 
+import ie.fleettrack.WorkHoursResponses.Cursor;
+import ie.fleettrack.WorkHoursResponses.Details;
+import ie.fleettrack.WorkHoursResponses.Interruption;
+import ie.fleettrack.WorkHoursResponses.LegacyShift;
+import ie.fleettrack.WorkHoursResponses.Page;
+import ie.fleettrack.WorkHoursResponses.Started;
+import ie.fleettrack.WorkHoursResponses.Summary;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -23,22 +32,15 @@ class WorkHours {
         if (!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM work_shifts WHERE id=? AND organization_id=? AND user_id=?)",
             Boolean.class,id,jwt.getClaimAsString("org"),uid(jwt)))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
-    record Cursor(String startedAt,UUID id) {}
-    record Page(List<Map<String,Object>> items,Cursor next) {}
-    record Details(List<Map<String,Object>> interruptions,List<Map<String,Object>> corrections) {}
-
     @GetMapping({"/api/phone/work-hours", "/api/admin/work-hours"})
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    List<Map<String,Object>> list(@AuthenticationPrincipal Jwt jwt) {
+    List<LegacyShift> list(@AuthenticationPrincipal Jwt jwt) {
         var rows=shifts(jwt,null,null,200);
-        if (rows.isEmpty()) return rows;
-        var details=detailsFor(rows.stream().map(row -> (UUID)row.get("id")).toList());
-        for (var row : rows) {
-            var id=(UUID)row.get("id");
-            row.put("interruptions",details.interruptions().getOrDefault(id,List.of()));
-            row.put("corrections",details.corrections().getOrDefault(id,List.of()));
-        }
-        return rows;
+        if (rows.isEmpty()) return List.of();
+        var details=detailsFor(rows.stream().map(Summary::id).toList());
+        return rows.stream().map(row -> new LegacyShift(row,
+            details.interruptions().getOrDefault(row.id(),List.of()),
+            details.corrections().getOrDefault(row.id(),List.of()))).toList();
     }
 
     @GetMapping({"/api/phone/work-hours/page", "/api/admin/work-hours/page"})
@@ -59,7 +61,7 @@ class WorkHours {
         if (rows.size() <= limit) return new Page(rows,null);
         var page=rows.subList(0,limit);
         var last=page.getLast();
-        return new Page(page,new Cursor((String)last.get("started_at"),(UUID)last.get("id")));
+        return new Page(page,new Cursor(last.startedAt(),last.id()));
     }
 
     @GetMapping({"/api/phone/work-hours/{id}/details", "/api/admin/work-hours/{id}/details"})
@@ -78,7 +80,7 @@ class WorkHours {
         return "DRIVER".equals(jwt.getClaimAsString("role"));
     }
 
-    private List<Map<String,Object>> shifts(Jwt jwt,OffsetDateTime before,UUID beforeId,int limit) {
+    private List<Summary> shifts(Jwt jwt,OffsetDateTime before,UUID beforeId,int limit) {
         var args=new ArrayList<Object>();
         args.add(jwt.getClaimAsString("org"));
         boolean driver=isDriver(jwt);
@@ -89,7 +91,7 @@ class WorkHours {
         }
         args.add(limit);
         // Page first, before looking up the original declaration of each returned shift.
-        return db.queryForList("""
+        return db.query("""
             WITH page AS MATERIALIZED (
               SELECT * FROM work_shifts WHERE organization_id=?
             """ + (driver ? " AND user_id=?" : "")
@@ -114,16 +116,23 @@ class WorkHours {
                 SELECT id,old_start,old_end FROM work_corrections WHERE shift_id=s.id ORDER BY id LIMIT 1
             ) original ON true
             ORDER BY s.started_at DESC,s.id DESC
-            """,args.toArray());
+            """,(row,index)->new Summary(row.getObject("id",UUID.class),row.getString("organization_id"),
+                row.getLong("user_id"),row.getBoolean("gps_permission_denied"),row.getTimestamp("closure_received_at"),
+                row.getString("started_at"),row.getString("ended_at"),row.getString("reviewed_at"),
+                row.getObject("reviewed_by",Long.class),row.getTimestamp("paid_at"),row.getObject("paid_by",Long.class),
+                row.getString("payment_reference"),row.getString("driver_name"),row.getTimestamp("declared_started_at"),
+                row.getTimestamp("declared_ended_at"),row.getBoolean("has_corrections"),row.getLong("seconds"),
+                row.getBoolean("late_closure"),row.getBoolean("unusual_duration")),args.toArray());
     }
 
-    private record DetailRows(Map<UUID,List<Map<String,Object>>> interruptions,
-                              Map<UUID,List<Map<String,Object>>> corrections) {}
+    private record DetailRows(Map<UUID,List<Interruption>> interruptions,
+                              Map<UUID,List<WorkHoursResponses.Correction>> corrections) {}
+    private record ShiftInterruption(UUID shiftId, Interruption value) {}
 
     private DetailRows detailsFor(List<UUID> ids) {
         // IDs were authorized in this read transaction. Use one query per detail type, not per shift.
         String keys="{" + String.join(",",ids.stream().map(UUID::toString).toList()) + "}";
-        var interruptions=db.queryForList("""
+        var interruptions=db.query("""
             WITH selected AS MATERIALIZED (
               SELECT id,started_at,coalesce(ended_at,now()) AS end_at
               FROM work_shifts WHERE id=ANY (?::uuid[])
@@ -139,33 +148,46 @@ class WorkHours {
               extract(epoch FROM(next-stamp))::bigint AS seconds
             FROM intervals WHERE next-stamp > interval '60 seconds'
             ORDER BY shift_id,stamp
-            """,keys);
-        var corrections=db.queryForList("""
-            SELECT * FROM work_corrections WHERE shift_id=ANY (?::uuid[]) ORDER BY shift_id,id
-            """,keys);
-        return new DetailRows(byShift(interruptions,true),byShift(corrections,false));
+            """,(row,index)->new ShiftInterruption(row.getObject("shift_id",UUID.class),
+                new Interruption(row.getTimestamp("last_signal"),row.getTimestamp("resumed_at"),row.getLong("seconds"))),keys);
+        var corrections=db.query("""
+            SELECT id,shift_id,actor_id,reason,old_start,old_end,new_start,new_end,created_at
+            FROM work_corrections WHERE shift_id=ANY (?::uuid[]) ORDER BY shift_id,id
+            """,(row,index)->new WorkHoursResponses.Correction(row.getLong("id"),row.getObject("shift_id",UUID.class),
+                row.getLong("actor_id"),row.getString("reason"),row.getTimestamp("old_start"),row.getTimestamp("old_end"),
+                row.getTimestamp("new_start"),row.getTimestamp("new_end"),row.getTimestamp("created_at")),keys);
+        var interruptionsByShift=new HashMap<UUID,List<Interruption>>();
+        var correctionsByShift=new HashMap<UUID,List<WorkHoursResponses.Correction>>();
+        for(var row:interruptions) interruptionsByShift.computeIfAbsent(row.shiftId(),key->new ArrayList<>()).add(row.value());
+        for(var row:corrections) correctionsByShift.computeIfAbsent(row.shiftId(),key->new ArrayList<>()).add(row);
+        return new DetailRows(interruptionsByShift,correctionsByShift);
     }
 
-    private static Map<UUID,List<Map<String,Object>>> byShift(List<Map<String,Object>> rows,boolean stripShift) {
-        var result=new HashMap<UUID,List<Map<String,Object>>>();
-        for (var row : rows) {
-            var id=(UUID)(stripShift ? row.remove("shift_id") : row.get("shift_id"));
-            result.computeIfAbsent(id,key -> new ArrayList<>()).add(row);
-        }
-        return result;
+    private static final String STARTED_COLUMNS = """
+        SELECT id,organization_id,user_id,started_at,ended_at,closure_received_at,gps_permission_denied,
+               reviewed_at,reviewed_by,paid_at,paid_by,payment_reference FROM work_shifts
+        """;
+
+    private Started started(ResultSet row,int index) throws SQLException {
+        return new Started(row.getObject("id",UUID.class),row.getString("organization_id"),row.getLong("user_id"),
+            row.getTimestamp("started_at"),row.getTimestamp("ended_at"),row.getTimestamp("closure_received_at"),
+            row.getBoolean("gps_permission_denied"),row.getTimestamp("reviewed_at"),row.getObject("reviewed_by",Long.class),
+            row.getTimestamp("paid_at"),row.getObject("paid_by",Long.class),row.getString("payment_reference"));
     }
 
     record Start(UUID id) {}
     @PostMapping("/api/phone/work-hours/start")
-    Map<String,Object> start(@AuthenticationPrincipal Jwt jwt,@RequestBody Start body) {
+    Started start(@AuthenticationPrincipal Jwt jwt,@RequestBody Start body) {
         if(body.id()==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return tx.execute(status -> {
             db.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Long.class,uid(jwt));
-            var existing=db.queryForList("SELECT * FROM work_shifts WHERE user_id=? AND organization_id=? AND (ended_at IS NULL OR id=?) ORDER BY (id=?) DESC",uid(jwt),jwt.getClaimAsString("org"),body.id(),body.id());
+            var existing=db.query(STARTED_COLUMNS+"""
+                WHERE user_id=? AND organization_id=? AND (ended_at IS NULL OR id=?) ORDER BY (id=?) DESC
+                """,this::started,uid(jwt),jwt.getClaimAsString("org"),body.id(),body.id());
             if(!existing.isEmpty()) return existing.getFirst();
             if(db.queryForObject("SELECT count(*) FROM work_shifts WHERE id=?",Long.class,body.id())>0) throw new ResponseStatusException(HttpStatus.CONFLICT);
             db.update("INSERT INTO work_shifts(id,organization_id,user_id) VALUES(?,?,?)",body.id(),jwt.getClaimAsString("org"),uid(jwt));
-            return db.queryForMap("SELECT * FROM work_shifts WHERE id=?",body.id());
+            return db.queryForObject(STARTED_COLUMNS+"WHERE id=?",this::started,body.id());
         });
     }
     @PostMapping("/api/phone/work-hours/{id}/pulse")
@@ -201,14 +223,14 @@ class WorkHours {
         if(body.startedAt()==null || body.endedAt()==null || body.endedAt().isBefore(body.startedAt()) || body.endedAt().isAfter(OffsetDateTime.now()) || body.reason()==null || body.reason().isBlank() || body.reason().length()>2000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         tx.executeWithoutResult(status -> {
             // Serialize corrections and starts per driver, preventing overlapping paid time.
-            var owners=db.queryForList("SELECT user_id FROM work_shifts WHERE id=? AND organization_id=?",id,jwt.getClaimAsString("org"));
+            var owners=db.queryForList("SELECT user_id FROM work_shifts WHERE id=? AND organization_id=?",Long.class,id,jwt.getClaimAsString("org"));
             if(owners.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-            var user=owners.getFirst().get("user_id");
+            long user=owners.getFirst();
             db.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Long.class,user);
-            var old=db.queryForMap("SELECT * FROM work_shifts WHERE id=? FOR UPDATE",id);
-            if(old.get("paid_at")!=null) throw new ResponseStatusException(HttpStatus.CONFLICT,"Paid hours cannot be corrected here.");
+            var old=db.queryForObject(STARTED_COLUMNS+"WHERE id=? FOR UPDATE",this::started,id);
+            if(old.paidAt()!=null) throw new ResponseStatusException(HttpStatus.CONFLICT,"Paid hours cannot be corrected here.");
             if(db.queryForObject("SELECT count(*) FROM work_shifts WHERE user_id=? AND id<>? AND started_at<? AND coalesce(ended_at,'infinity'::timestamptz)>?",Long.class,user,id,body.endedAt(),body.startedAt())>0) throw new ResponseStatusException(HttpStatus.CONFLICT,"Overlaps another shift");
-            db.update("INSERT INTO work_corrections(shift_id,actor_id,reason,old_start,old_end,new_start,new_end) VALUES(?,?,?,?,?,?,?)",id,uid(jwt),body.reason().trim(),old.get("started_at"),old.get("ended_at"),body.startedAt(),body.endedAt());
+            db.update("INSERT INTO work_corrections(shift_id,actor_id,reason,old_start,old_end,new_start,new_end) VALUES(?,?,?,?,?,?,?)",id,uid(jwt),body.reason().trim(),old.startedAt(),old.endedAt(),body.startedAt(),body.endedAt());
             db.update("UPDATE work_shifts SET started_at=?,ended_at=?,reviewed_at=NULL,reviewed_by=NULL WHERE id=?",
                 body.startedAt(),body.endedAt(),id);
         });

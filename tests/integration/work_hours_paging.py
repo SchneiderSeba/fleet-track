@@ -7,6 +7,11 @@ from phone_gps import api, expect_status, EMAIL, PASSWORD, DRIVER_PASSWORD
 FIRST = "aef01960-11e1-4c55-8188-000000000205"
 SECOND = "aef01960-11e1-4c55-8188-000000000204"
 PREFIX = FIRST[:-12]
+SUMMARY_KEYS = {"id", "organization_id", "user_id", "gps_permission_denied", "closure_received_at",
+    "started_at", "ended_at", "reviewed_at", "reviewed_by", "paid_at", "paid_by", "payment_reference",
+    "driver_name", "declared_started_at", "declared_ended_at", "has_corrections", "seconds", "late_closure",
+    "unusual_duration"}
+CORRECTION_KEYS = {"id", "shift_id", "actor_id", "reason", "old_start", "old_end", "new_start", "new_end", "created_at"}
 
 
 def page(scope, token, limit, cursor=None):
@@ -26,7 +31,9 @@ def test_paging():
         first = page("phone", driver, 1, first["next"])
     summary = first["items"][0]
     assert summary["has_corrections"] and summary["started_at"].endswith(".123456Z")
-    assert "interruptions" not in summary and "corrections" not in summary
+    assert set(summary) == SUMMARY_KEYS
+    assert summary["paid_at"] is None and summary["reviewed_by"] is None
+    assert set(first["next"]) == {"startedAt","id"}
     next_page = page("phone", driver, 1, first["next"])
     assert next_page["items"][0]["id"] == SECOND
     assert next_page["items"][0]["started_at"] == summary["started_at"]
@@ -44,11 +51,16 @@ def test_paging():
     details = api(f"/phone/work-hours/{FIRST}/details", token=driver)
     assert details["corrections"][0]["reason"] == "Paging fixture"
     assert details["interruptions"][0]["seconds"] == 390
-    assert "shift_id" not in details["interruptions"][0]
+    assert set(details) == {"interruptions","corrections"}
+    assert set(details["interruptions"][0]) == {"last_signal","resumed_at","seconds"}
+    assert set(details["corrections"][0]) == CORRECTION_KEYS
+    assert details["corrections"][0]["shift_id"] == FIRST
     assert api(f"/admin/work-hours/{FIRST}/details", token=admin) == details
     assert api(f"/phone/work-hours/{SECOND}/details", token=driver)["corrections"] == []
     legacy = api("/phone/work-hours", token=driver)
-    assert len(legacy) == 200 and next(row for row in legacy if row["id"] == FIRST)["corrections"] == details["corrections"]
+    assert len(legacy) == 200
+    legacy_shift = next(row for row in legacy if row["id"] == FIRST)
+    assert legacy_shift == {**summary,**details}
 
     expect_status(400, "/phone/work-hours/page?limit=101", token=driver)
     expect_status(400, "/phone/work-hours/page?beforeId=" + FIRST, token=driver)

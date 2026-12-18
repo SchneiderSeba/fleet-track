@@ -53,6 +53,8 @@ Consulta el [esquema de datos](../DataBase.md), la [configuración de Compose](.
 
 WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y stop) y /api/admin/work-hours (consulta de organización y PUT por ID con corrección auditada). La reapertura o el reintento con el mismo identificador devuelve esa jornada incluso si ya está cerrada y existe una jornada posterior. El cierre reintentado es idempotente y se aplica solo al identificador de la jornada autenticada. Véase [ADR 0006](../docs/adr/0006-work-hours.md).
 
+Los contratos explícitos de `WorkHoursResponses` distinguen el resumen paginado, las interrupciones, las correcciones y el inicio de turno. El listado histórico mantiene sus claves planas y los detalles incluidos; las respuestas en `snake_case`, los tiempos con microsegundos del cursor y las rutas de conductor/administrador no cambian.
+
 ## Despacho de viajes
 
 - ADMIN: `GET/POST /api/admin/trips` consulta o crea; `GET/PUT /api/admin/trips/{id}/plan` carga y edita el plan; `POST /api/admin/trips/{id}/cancel` cancela; `GET /api/admin/trips/{id}/changes` lista actor, fecha y valores anteriores y nuevos. PUT recibe `{version, plan}` y la cancelación recibe `{version}`; una versión desactualizada devuelve HTTP 409.

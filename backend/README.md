@@ -175,3 +175,7 @@ Un ADMIN puede consultar hasta 100 diagnósticos de su organización en
 La recepción HTTP de Traccar no es una confirmación de persistencia. El
 simulador usa `/internal/acks` para posiciones persistidas y
 `/internal/rejections` para retirar de su cola solo los rechazos ya archivados.
+
+### Visitas en la eficiencia del viaje
+
+El historial de administrador y conductor incluye `efficiency.visits`: `planned`, `visited` (confirmadas), `skipped` y `pending`. Los cuatro valores salen de las filas de `trip_stops` del viaje autorizado, no de las notas ni del GPS. Sin filas estructuradas, `visits` y el campo de compatibilidad `plannedStops` devuelven `null`; el esquema no permite distinguir los viajes antiguos sin detalle de los viajes con un plan de visitas vacío. `observedStops` sigue representando solo detenciones detectadas por GPS y es `null` si no hay intervalos utilizables.

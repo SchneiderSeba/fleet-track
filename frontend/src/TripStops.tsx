@@ -39,7 +39,10 @@ export function TripStops({ id, token, active, schedule, driver = false, version
     try {
       await api(path+suffix,token,{method,body:JSON.stringify(payload)});
       setEdit(null); setSkip(null);
-      await client.invalidateQueries({queryKey:key});
+      await Promise.all([
+        client.invalidateQueries({queryKey:key}),
+        client.invalidateQueries({queryKey:["assigned-trip-history", Boolean(driver), id, token]}),
+      ]);
       if (method==="PUT") await onSaved?.();
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }

@@ -35,11 +35,13 @@ class TripEfficiency {
     record Cost(BigDecimal fuelEur, BigDecimal tollsEur, BigDecimal hourlyEur, Long workSeconds,
                 BigDecimal labourEur, BigDecimal totalEur, BigDecimal perKmEur) {}
     record Costs(Inputs inputs, Cost estimated, Cost recorded) {}
+    // No structured rows means the visit summary is unavailable, not zero visits.
+    record Visits(int planned, int visited, int skipped, int pending) {}
     record Report(BigDecimal plannedKm, BigDecimal measuredKm, BigDecimal reconstructedKm, boolean distancePartial,
-                  long plannedSeconds, Long actualSeconds, int plannedStops, Integer observedStops,
+                  long plannedSeconds, Long actualSeconds, Integer plannedStops, Integer observedStops, Visits visits,
                   int scheduleProgressPercent, @JsonInclude(JsonInclude.Include.NON_NULL) Costs costs) {}
     record Plan(String org, UUID id, long driverId, OffsetDateTime plannedStart, OffsetDateTime plannedArrival,
-                OffsetDateTime started, OffsetDateTime arrived, int plannedStops,
+                OffsetDateTime started, OffsetDateTime arrived, Visits visits,
                 BigDecimal routeKm, BigDecimal manualKm) {}
 
     @PutMapping("/api/admin/trips/{id}/efficiency")
@@ -87,8 +89,9 @@ class TripEfficiency {
         var costs = includeCosts ? costs(plan,plannedKm,plannedSeconds,partial || measuredKm == null
             ? null : BigDecimal.valueOf(travelled)) : null;
         BigDecimal displayPlan = plannedKm == null ? null : plannedKm.setScale(3,RoundingMode.HALF_UP);
-        return new Report(displayPlan,measuredKm,reconstructedKm,partial,plannedSeconds,actualSeconds,plan.plannedStops(),
-            measuredLegs == 0 ? null : stops,progress,costs);
+        return new Report(displayPlan,measuredKm,reconstructedKm,partial,plannedSeconds,actualSeconds,
+            plan.visits() == null ? null : plan.visits().planned(),
+            measuredLegs == 0 ? null : stops,plan.visits(),progress,costs);
     }
 
     private Costs costs(Plan plan,BigDecimal plannedKm,long plannedSeconds,BigDecimal coveredDistance) {

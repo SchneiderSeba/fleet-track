@@ -141,3 +141,7 @@ Las cuentas de ejemplo solo funcionan en la demo explícita. Para administrar
 producción, usá un administrador nominal; para **Driver GPS**, la cuenta propia
 del conductor. Si todavía no hay un administrador válido, seguí la
 [guía de alta inicial](../docs/DEPLOYMENT_SECURITY.md).
+
+### Visitas planificadas y detenciones GPS
+
+En Trip efficiency y Trip progress, **Planned visits** muestra cuántas visitas se confirmaron del total, cuántas se omitieron y cuántas siguen pendientes. **GPS stops** es un indicador independiente y no confirma visitas. Si el viaje no tiene visitas estructuradas, se indica que no hay detalle en vez de mostrar 0 de 0. Al guardar el plan o registrar un resultado, el panel actualiza el historial sin esperar al próximo refresco.

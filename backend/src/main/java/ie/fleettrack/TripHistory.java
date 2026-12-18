@@ -63,10 +63,18 @@ class TripHistory {
     private History history(Jwt jwt, UUID id, String driver) {
         var trips = db.query("""
             SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,ST_AsGeoJSON(t.planned_route) AS route,
-                t.organization_id,t.driver_user_id,t.planned_start,t.planned_arrival,jsonb_array_length(t.stops) AS stop_count,
+                t.organization_id,t.driver_user_id,t.planned_start,t.planned_arrival,
+                v.planned_visits,v.visited,v.skipped,v.pending,
                 (ST_Length(t.planned_route::geography)/1000)::numeric AS route_km,x.planned_km
             FROM trips t JOIN users u ON u.organization_id=t.organization_id AND u.id=t.driver_user_id
             LEFT JOIN trip_efficiency_inputs x ON x.organization_id=t.organization_id AND x.trip_id=t.id
+            CROSS JOIN LATERAL (
+                SELECT count(*) AS planned_visits,
+                    count(*) FILTER (WHERE outcome='VISITED') AS visited,
+                    count(*) FILTER (WHERE outcome='SKIPPED') AS skipped,
+                    count(*) FILTER (WHERE outcome IS NULL) AS pending
+                FROM trip_stops WHERE trip_id=t.id
+            ) v
             WHERE t.id=? AND t.organization_id=?
             """ + (driver == null ? "" : " AND u.email=? AND u.role='DRIVER'"),
             (row, index) -> new Window(row.getString("gps_device_id"), row.getString("vehicle_profile"),
@@ -74,7 +82,9 @@ class TripHistory {
                 parse(row.getString("route")),new TripEfficiency.Plan(row.getString("organization_id"),id,
                     row.getLong("driver_user_id"),row.getObject("planned_start",OffsetDateTime.class),
                     row.getObject("planned_arrival",OffsetDateTime.class),row.getObject("started_at",OffsetDateTime.class),
-                    row.getObject("arrived_at",OffsetDateTime.class),row.getInt("stop_count"),
+                    row.getObject("arrived_at",OffsetDateTime.class),
+                    row.getInt("planned_visits") == 0 ? null : new TripEfficiency.Visits(row.getInt("planned_visits"),
+                        row.getInt("visited"),row.getInt("skipped"),row.getInt("pending")),
                     row.getBigDecimal("route_km"),row.getBigDecimal("planned_km"))),
             driver == null ? new Object[]{id,jwt.getClaimAsString("org")} : new Object[]{id,jwt.getClaimAsString("org"),driver});
         if (trips.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);

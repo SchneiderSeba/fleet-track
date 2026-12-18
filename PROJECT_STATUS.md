@@ -36,6 +36,7 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Eficiencia y costes (punto 5)
 
+- Revisión MVP, sección 2 (visitas): el historial cuenta las visitas confirmadas, omitidas y pendientes desde `trip_stops` sin mezclarlas con las detenciones GPS. Prueba local con PostgreSQL 17/PostGIS y Redis: dos confirmadas de tres, una detención GPS, viaje con visita pendiente sin telemetría y viaje antiguo sin detalle; también se verificó el aislamiento entre organizaciones. Pruebas de renderizado y compilación del frontend aprobadas. En rama de revisión, sin desplegar.
 - V9 añade el plan de distancia y los importes de combustible, peajes y tarifa horaria estimados y registrados. El panel del conductor muestra avance temporal sin datos de costes.
 - Se conservaron por separado la distancia medida y estimada. Los vacíos de GPS no inflan el recorrido, y el coste registrado por kilómetro no se muestra con cobertura parcial.
 - Verificado localmente: compilación de frontend y backend, V9 sobre PostgreSQL/PostGIS, integración de eficiencia con datos sintéticos, aislamiento entre organizaciones y regresiones de fichas de empleo y jornadas. Esto no sustituye la validación con GPS físico.

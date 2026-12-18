@@ -27,7 +27,8 @@ def test_trip_efficiency():
     assert 0.06 < complete["measuredKm"] < 0.075
     assert not complete["distancePartial"]
     assert complete["plannedSeconds"] == 3600 and complete["actualSeconds"] == 90
-    assert complete["plannedStops"] == complete["observedStops"] == 1
+    assert complete["plannedStops"] == 3 and complete["observedStops"] == 1
+    assert complete["visits"] == {"planned": 3, "visited": 2, "skipped": 1, "pending": 0}
     assert complete["costs"]["recorded"]["workSeconds"] == 85
     assert complete["costs"]["recorded"]["totalEur"] is None
     assert complete["scheduleProgressPercent"] == 100
@@ -46,6 +47,7 @@ def test_trip_efficiency():
     assert complete["costs"]["recorded"]["perKmEur"] > 120
 
     partial = history(PARTIAL)
+    assert partial["visits"] is None and partial["plannedStops"] is None
     assert partial["distancePartial"] and 0.06 < partial["measuredKm"] < 0.075, partial
     assert 3.8 < partial["reconstructedKm"] < 4.1
     unknown = history(UNKNOWN)
@@ -56,15 +58,18 @@ def test_trip_efficiency():
     upcoming = history(SCHEDULED)
     assert upcoming["scheduleProgressPercent"] == 0
     assert upcoming["actualSeconds"] is None and upcoming["observedStops"] is None
+    assert upcoming["visits"] == {"planned": 1, "visited": 0, "skipped": 0, "pending": 1}
     assert upcoming["costs"]["recorded"]["totalEur"] is None
     save(SCHEDULED, {**amounts, "plannedKm": "0"})
     assert history(SCHEDULED)["costs"]["estimated"]["perKmEur"] is None
 
     own = history(COMPLETE, driver, "phone")
     assert own["scheduleProgressPercent"] == 100 and own["plannedKm"] == 12.5
+    assert own["visits"] == complete["visits"] and own["observedStops"] == 1
     assert "costs" not in own
     active = history(ACTIVE, driver, "phone")
     assert 32 <= active["scheduleProgressPercent"] < 100 and active["actualSeconds"] >= 1200
+    assert active["visits"] is None and active["plannedStops"] is None
     assert active["measuredKm"] is None and "costs" not in active
     path = f"/admin/trips/{COMPLETE}/efficiency"
     expect_status(403, path, amounts, driver, method="PUT")
@@ -76,7 +81,7 @@ def test_trip_efficiency():
         expect_status(404, path, amounts, external_admin, method="PUT")
         expect_status(404, f"/admin/trips/{COMPLETE}/history", token=external_admin)
         expect_status(404, f"/phone/trips/{COMPLETE}/history", token=external_driver)
-    print("Trip efficiency passed: measured vs. partial distance, stops, labour, costs, progress and isolation.")
+    print("Trip efficiency passed: measured vs. partial distance, structured visits vs. GPS stops, labour, costs, progress and isolation.")
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ Ejecuta contra un entorno de prueba. Con `FLEET_TEST_CROSS_ORG=1` y la segunda o
 
 `python3 tests/integration/trip_efficiency.py` verifica las comparaciones de viajes, las jornadas solapadas, la separación de costes, el avance y los permisos.
 Carga antes `tests/integration/trip_organizations.sql` y `tests/integration/trip_efficiency.sql` en la base de pruebas; CI lo realiza automáticamente. No ejecutes estas semillas en producción.
+Los casos verifican dos de tres visitas confirmadas sin notas y con una detención GPS independiente, una visita pendiente sin GPS, viajes antiguos sin detalle y permisos de administrador y conductor. Ejecuta `npm run test:trip-efficiency` en `frontend/` para probar cómo se muestran estos casos.
 
 ## Recuperación móvil
 

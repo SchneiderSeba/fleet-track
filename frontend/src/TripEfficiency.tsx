@@ -13,7 +13,8 @@ type Cost = {
 };
 export type Efficiency = {
   plannedKm: number | null; measuredKm: number | null; reconstructedKm: number | null; distancePartial: boolean;
-  plannedSeconds: number; actualSeconds: number | null; plannedStops: number; observedStops: number | null;
+  plannedSeconds: number; actualSeconds: number | null; observedStops: number | null;
+  visits: {planned: number; visited: number; skipped: number; pending: number} | null;
   scheduleProgressPercent: number; costs?: {inputs: CostsInput; estimated: Cost; recorded: Cost};
 };
 
@@ -89,6 +90,7 @@ function TripCosts({ id, token, costs }: {id: string; token: string; costs: NonN
 }
 
 export function TripEfficiencyPanel({ id, token, stats, driver }: {id: string;token: string;stats: Efficiency;driver?: boolean}) {
+  const visits = stats.visits;
   return <section className="trip-efficiency">
     <h3>{driver ? "Trip progress" : "Trip efficiency"}</h3>
     <label className="trip-progress">Schedule progress <strong>{stats.scheduleProgressPercent}%</strong>
@@ -100,12 +102,16 @@ export function TripEfficiencyPanel({ id, token, stats, driver }: {id: string;to
         <tr><th scope="row">Distance</th><td>{kilometres(stats.plannedKm)}</td>
           <td>{kilometres(stats.measuredKm)}{stats.distancePartial && stats.measuredKm !== null && " (partial)"}</td></tr>
         <tr><th scope="row">Duration</th><td>{duration(stats.plannedSeconds)}</td><td>{duration(stats.actualSeconds)}</td></tr>
-        <tr><th scope="row">Stops</th><td>{count(stats.plannedStops)}</td><td>{count(stats.observedStops)}</td></tr>
+        <tr><th scope="row">Planned visits</th><td>{visits ? count(visits.planned) : unknown}</td>
+          <td>{visits ? `${visits.visited} of ${visits.planned} confirmed` : unknown}</td></tr>
+        <tr><th scope="row">GPS stops</th><td>—</td><td>{count(stats.observedStops)}</td></tr>
       </tbody>
     </table></div>
     {stats.reconstructedKm !== null && <p>Estimated distance in GPS gaps: {kilometres(stats.reconstructedKm)}. Not included above.</p>}
     {stats.distancePartial && <p>GPS gaps or limited readings leave part of this trip unmeasured.</p>}
-    {stats.observedStops !== null && <p>Observed stops are detected from GPS, not confirmation of planned stop visits.</p>}
+    {visits ? <p>{visits.skipped} skipped · {visits.pending} pending</p>
+      : <p>No structured visit details are recorded for this trip.</p>}
+    {stats.observedStops !== null && <p>GPS stops do not confirm planned visits.</p>}
     {!driver && stats.costs && <TripCosts id={id} token={token} costs={stats.costs}/>}
   </section>;
 }

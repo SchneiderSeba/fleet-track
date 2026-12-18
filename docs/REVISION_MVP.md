@@ -60,6 +60,8 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 
 ## 2. Integridad de los datos y lógica del negocio
 
+**Visitas de un viaje:** corrección implementada y verificada con datos de prueba.
+
 | Prioridad | Situación observada | Cambio y resultado esperado |
 | --- | --- | --- |
 | Alta antes de facturar | [TripHistory:66](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/TripHistory.java#L66) cuenta el JSON de notas, mientras [TripStops:69](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/TripStops.java#L69) guarda las visitas en otra tabla. [La comparación](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/frontend/src/TripEfficiency.tsx#L103) enfrenta ese número con detenciones por GPS. | Usar las filas de trip_stops para las visitas previstas, visitadas, omitidas y pendientes. Separar las detenciones físicas. Con tres destinos, cero notas y dos confirmaciones, mostrar 2 de 3. Para viajes antiguos sin detalle, indicar que faltan datos. |

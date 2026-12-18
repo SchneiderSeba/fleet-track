@@ -47,7 +47,7 @@ export function TripHistoryPanel({ id, token, driver }: { id: string; token: str
       <div><dt>Elapsed</dt><dd>{duration(history.elapsedSeconds)}</dd></div>
       <div><dt>Observed moving time</dt><dd>{duration(history.movingSeconds)}</dd></div>
       <div><dt>GPS time without a route</dt><dd>{duration(history.unknownSeconds)}</dd></div>
-      <div><dt>Observed stops</dt><dd>{history.stops.length}</dd></div>
+      <div><dt>GPS stops</dt><dd>{history.efficiency?.observedStops ?? "Not available"}</dd></div>
     </dl>
     <p>{history.plannedRoute ? `${deviations} off-route GPS fixes${deviations > 200 ? " (first 200 shown on the map)" : ""}.`
       : "Off-route comparison requires a planned line."}</p>
@@ -55,7 +55,7 @@ export function TripHistoryPanel({ id, token, driver }: { id: string; token: str
     {history.truncated && <p role="status">Showing the first 20,000 fixes. Observed statistics cover those fixes.</p>}
     {!history.points.length && <p>No GPS fixes recorded for this trip yet.</p>}
     <AssignedReplay key={id} history={history} />
-    {history.stops.length > 0 && <details><summary>Observed stops</summary><ul>
+    {history.stops.length > 0 && <details><summary>GPS stops</summary><ul>
       {history.stops.map(stop => <li key={stop.start}>{clock(stop.start)} – {clock(stop.end)} · {duration(stop.seconds)}</li>)}
     </ul></details>}
     {history.gaps.length > 0 && <details><summary>GPS gaps</summary><ul>

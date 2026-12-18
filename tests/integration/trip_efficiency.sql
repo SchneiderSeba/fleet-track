@@ -54,3 +54,13 @@ SELECT 'b85aaf1b-05a6-4675-8737-2e93e00bcd04','demo','efficiency-fixture',id,
     now()-interval '20 minutes'
 FROM users WHERE organization_id='demo' AND email='driver@fleettrack.local'
 ON CONFLICT DO NOTHING;
+
+-- Complete trip: no legacy notes, three structured visits, two confirmations,
+-- and one unrelated physical GPS stop. Partial trip retains legacy notes only.
+UPDATE trips SET stops='[]' WHERE id='b85aaf1b-05a6-4675-8737-2e93e00bcd01';
+INSERT INTO trip_stops(trip_id,ordinal,name,latitude,longitude,outcome,resolved_at,reason) VALUES
+    ('b85aaf1b-05a6-4675-8737-2e93e00bcd01',1,'Visit one',53.35,-6.26,'VISITED','2025-01-15 10:00:15+00',NULL),
+    ('b85aaf1b-05a6-4675-8737-2e93e00bcd01',2,'Visit two',53.35,-6.26,'VISITED','2025-01-15 10:00:30+00',NULL),
+    ('b85aaf1b-05a6-4675-8737-2e93e00bcd01',3,'Visit three',53.35,-6.26,'SKIPPED','2025-01-15 10:01:00+00','Closed'),
+    ('b85aaf1b-05a6-4675-8737-2e93e00bcd03',1,'Future visit',53.35,-6.26,NULL,NULL,NULL)
+ON CONFLICT DO NOTHING;

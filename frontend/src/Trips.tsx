@@ -5,6 +5,7 @@ import { api } from "./api";
 import { useMapColors } from "./Theme";
 import { TripStops } from "./TripStops";
 import { TripHistoryPanel } from "./TripHistory";
+import { useTripLive } from "./tripLive";
 
 type Assignment = {
   id: string;
@@ -38,12 +39,36 @@ function localDateTime(value?: string) {
   const time = new Date(value);
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
-function onDay(trip: Assignment, day: string) {
-  if (!day) return true;
-  const start = new Date(day + "T00:00:00");
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return new Date(trip.plannedStart) < end && new Date(trip.plannedArrival) > start;
+type Cursor = {plannedStart: string; id: string};
+type TripPage<T> = {items: T[]; next: Cursor | null};
+function tripFilters(day: string,driver: string,status: string) {
+  const params = new URLSearchParams();
+  if (day) {
+    const start = new Date(day+"T00:00:00");
+    const end = new Date(start);
+    end.setDate(end.getDate()+1);
+    params.set("from",start.toISOString());
+    params.set("to",end.toISOString());
+  }
+  if (driver) params.set("driver",driver);
+  if (status) params.set("status",status);
+  return params;
+}
+function withCursor(params: URLSearchParams,cursor?: Cursor) {
+  if (cursor) {
+    params.set("before",cursor.plannedStart);
+    params.set("beforeId",cursor.id);
+  }
+  return params.toString();
+}
+function TripPager({page,next,busy,back,forward}:
+  {page: number;next: Cursor | null | undefined;busy: boolean;back: ()=>void;forward: (cursor: Cursor)=>void}) {
+  if (page === 1 && !next) return null;
+  return <div className="form-buttons" aria-label="Trip pages">
+    <button className="secondary" disabled={page === 1 || busy} onClick={back}>Previous page</button>
+    <span>Page {page}</span>
+    <button className="secondary" disabled={!next || busy} onClick={() => next && forward(next)}>Next page</button>
+  </div>;
 }
 type VehicleOption = { id: string; name: string };
 type DriverOption = { id: number; name: string | null; email: string };
@@ -108,11 +133,13 @@ function DispatchHistory({ token, id }: { token: string; id: string }) {
   </section>;
 }
 
-export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: string; vehicles: VehicleOption[]; initialTripId?: string }) {
+export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}:
+  {token:string;vehicles:VehicleOption[];initialTripId?:string;liveConnected?:boolean}) {
   const palette = useMapColors();
   const client = useQueryClient();
-  const drivers = useQuery({ queryKey: ["trip-drivers"], queryFn: () => api<DriverOption[]>("/admin/drivers", token) });
-  const trips = useQuery({ queryKey: ["trips"], queryFn: () => api<MonitoredTrip[]>("/admin/trips", token), refetchInterval: 5000 });
+  const drivers = useQuery({ queryKey: ["trip-drivers",token], queryFn: () => api<DriverOption[]>("/admin/drivers", token) });
+  const historicalDrivers = useQuery({queryKey:["trip-historical-drivers",token],
+    queryFn: () => api<DriverOption[]>("/admin/trips/drivers",token)});
   const [selectedId, setSelectedId] = useState(initialTripId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -120,18 +147,35 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
   const [notice, setNotice] = useState("");
   const [day, setDay] = useState("");
   const [driver, setDriver] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filter,setFilter] = useState("");
+  const [pages,setPages] = useState<Cursor[]>([]);
+  const filterParams = tripFilters(day,driver,filter).toString();
+  const cursorParams = withCursor(new URLSearchParams(filterParams),pages.at(-1));
+  const trips = useQuery({queryKey:["trips","page",token,cursorParams],
+    queryFn: () => api<TripPage<MonitoredTrip>>("/admin/trips/page?"+cursorParams,token),
+    refetchInterval:liveConnected ? false : 45000});
+  const activeTrips = useQuery({queryKey:["trips","active",token,filterParams],
+    queryFn: () => api<MonitoredTrip[]>("/admin/trips/active?"+filterParams,token),refetchInterval:10000});
+  const selectedTrip = useQuery({queryKey:["trip-selected",token,selectedId],enabled:Boolean(selectedId),
+    queryFn: () => api<MonitoredTrip>("/admin/trips/"+selectedId,token),
+    refetchInterval:query => query.state.data && status(query.state.data.assignment)==="In progress" ? 5000 : false});
+  useTripLive(change => {
+    if (!change || change.topics.includes("trips")) {
+      void client.invalidateQueries({queryKey:["trips"]});
+      void client.invalidateQueries({queryKey:["trip-selected",token]});
+      void client.invalidateQueries({queryKey:["trip-historical-drivers",token]});
+    }
+  });
   const [editing, setEditing] = useState<(PlanForEdit & { id: string }) | null>(null);
   const [cancelling, setCancelling] = useState<{id: string; version: number} | null>(null);
   const [formKey, setFormKey] = useState(0);
   const cancelDialog = useRef<HTMLDialogElement>(null);
   const keepTrip = useRef<HTMLButtonElement>(null);
   const tripTrackingTitle = useRef<HTMLHeadingElement>(null);
-  const selected = trips.data?.find(trip => trip.assignment.id === selectedId);
-  const visible = trips.data?.filter(t => onDay(t.assignment, day) &&
-    (!driver || String(t.driverUserId) === driver) && (!filter || status(t.assignment) === filter));
-  const historicalDrivers = new Map(trips.data?.map(trip => [trip.driverUserId, trip.driverEmail]));
-  drivers.data?.forEach(item => historicalDrivers.set(item.id, item.name ? `${item.name} (${item.email})` : item.email));
+  const selected = selectedTrip.data;
+  const pinned=activeTrips.data ?? [];
+  const visible=trips.data?.items.filter(t=>!pinned.some(row=>row.assignment.id===t.assignment.id)) ?? [];
+  const driverLabel = (item: DriverOption) => item.name ? `${item.name} (${item.email})` : item.email;
   const initial = editing?.plan;
   const canEdit = selected && status(selected.assignment) === "Scheduled";
 
@@ -156,6 +200,7 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
   async function refresh(id: string) {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["trips"] }),
+      client.invalidateQueries({queryKey:["trip-selected",token,id]}),
       client.invalidateQueries({ queryKey: ["dispatch-changes", id] }),
       client.invalidateQueries({ queryKey: ["assigned-trip-history", false, id] }),
     ]);
@@ -230,22 +275,23 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
     <section className="panel">
       <div className="panel-head"><h2>Dispatch board</h2></div>
       <div className="settings dispatch-filters">
-        <label>Planned date<input type="date" value={day} onChange={event => setDay(event.target.value)} /></label>
-        <label>Driver<select aria-label="Driver" value={driver} onChange={event => setDriver(event.target.value)}>
+        <label>Planned date<input type="date" value={day} onChange={event => {setDay(event.target.value);setPages([]);}} /></label>
+        <label>Driver<select aria-label="Driver" value={driver} onChange={event => {setDriver(event.target.value);setPages([]);}}>
           <option value="">All drivers</option>
-          {[...historicalDrivers].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+          {historicalDrivers.data?.map(item => <option value={item.id} key={item.id}>{driverLabel(item)}</option>)}
         </select></label>
-        <label>Status<select aria-label="Status" value={filter} onChange={event => setFilter(event.target.value)}>
+        <label>Status<select aria-label="Status" value={filter} onChange={event => {setFilter(event.target.value);setPages([]);}}>
           <option value="">All statuses</option>
           {states.map(item => <option key={item}>{item}</option>)}
         </select></label>
         <div className="form-buttons"><button className="secondary" disabled={!day && !driver && !filter}
-          onClick={() => {setDay(""); setDriver(""); setFilter("");}}>Clear filters</button></div>
+          onClick={() => {setDay(""); setDriver(""); setFilter(""); setPages([]);}}>Clear filters</button></div>
       </div>
       <div className="dispatch-list">
-        {trips.isPending && <p role="status">Loading trips…</p>}
-        {visible?.length === 0 && <p>No trips match these filters.</p>}
-        {visible?.map(({assignment, driverEmail}) => <button type="button" className="dispatch-row"
+        {(trips.isPending || activeTrips.isPending) && <p role="status">Loading trips…</p>}
+        {(trips.isError || activeTrips.isError) && <p role="alert">{trips.error?.message ?? activeTrips.error?.message}</p>}
+        {trips.isSuccess && activeTrips.isSuccess && !pinned.length && !visible.length && <p>No trips match these filters.</p>}
+        {[...pinned,...visible].map(({assignment, driverEmail}) => <button type="button" className="dispatch-row"
           key={assignment.id} disabled={saving || Boolean(editing)} aria-pressed={selectedId === assignment.id} onClick={() => select(assignment.id)}>
           <strong>{assignment.origin} → {assignment.destination}</strong>
           <span className="dispatch-status" data-status={status(assignment)}>{status(assignment)}</span>
@@ -253,6 +299,8 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
           <span>{date(assignment.plannedStart)} – {date(assignment.plannedArrival)}</span>
         </button>)}
       </div>
+      <TripPager page={pages.length+1} next={trips.data?.next} busy={trips.isFetching}
+        back={()=>setPages(old=>old.slice(0,-1))} forward={next=>setPages(old=>[...old,next])}/>
     </section>
     <section className="panel" id="trip-plan">
       <div className="panel-head"><h2>{editing ? "Edit trip plan" : "Assign a trip"}</h2></div>
@@ -262,7 +310,7 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
         <label>Driver<select name="driverUserId" required defaultValue={initial?.driverUserId ?? ""}><option value="">Choose driver</option>
           {initial && !drivers.data?.some(item => item.id === initial.driverUserId) &&
             <option value={initial.driverUserId} disabled>Current driver unavailable</option>}
-          {drivers.data?.map(item => <option value={item.id} key={item.id}>{historicalDrivers.get(item.id)}</option>)}</select></label>
+          {drivers.data?.map(item => <option value={item.id} key={item.id}>{driverLabel(item)}</option>)}</select></label>
         <label>Origin<input name="origin" required maxLength={250} defaultValue={initial?.origin} /></label>
         <label>Destination<input name="destination" required maxLength={250} defaultValue={initial?.destination} /></label>
         <label>Planned departure<input type="datetime-local" name="plannedStart" required defaultValue={localDateTime(initial?.plannedStart)} /></label>
@@ -289,7 +337,8 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
       <div className="panel-head"><h2 tabIndex={-1} ref={tripTrackingTitle}>Trip tracking</h2></div>
       {error && !formError && <p role="alert" className="error empty">{error}</p>}
       {notice && <p role="status" className="empty">{notice}</p>}
-      {trips.isError && <p className="error empty" role="alert">{trips.error.message}</p>}
+      {selectedTrip.isError && <p className="error empty" role="alert">{selectedTrip.error.message}</p>}
+      {selectedId && selectedTrip.isPending && <p role="status">Loading this trip…</p>}
       {!selected && <p className="empty">Choose a trip on the dispatch board to track it.</p>}
       {selected && <div className="trip-summary">
         <TripDetails trip={selected.assignment} /><p>Driver · {selected.driverEmail}</p>
@@ -336,19 +385,33 @@ export function AdminTrips({ token, vehicles, initialTripId = "" }: { token: str
         </CircleMarker>
       </MapContainer>}
       {selected && <DispatchHistory id={selected.assignment.id} token={token} />}
-      {selected && !selected.assignment.cancelledAt && <TripHistoryPanel id={selected.assignment.id} token={token} />}
+      {selected && !selected.assignment.cancelledAt && <TripHistoryPanel id={selected.assignment.id} token={token} closed={Boolean(selected.assignment.arrivedAt)} active={status(selected.assignment)==="In progress"} />}
     </section>
   </div>;
 }
 
 export function DriverTrips({ token, registerPhone }: { token: string; registerPhone: () => Promise<string> }) {
   const client = useQueryClient();
-  const assignments = useQuery({ queryKey: ["driver-trips"], queryFn: () => api<Assignment[]>("/phone/trips", token), refetchInterval: 10000 });
-  const [selection, setSelection] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const trip = assignments.data?.find(item => item.id === selection) ?? assignments.data?.[0];
-  const inProgress = assignments.data?.some(item => item.startedAt && !item.arrivedAt);
+  const [selection,setSelection] = useState("");
+  const [pages,setPages] = useState<Cursor[]>([]);
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
+  const cursor=withCursor(new URLSearchParams(),pages.at(-1));
+  const assignments = useQuery({queryKey:["driver-trips","page",token,cursor],
+    queryFn:()=>api<TripPage<Assignment>>("/phone/trips/page?"+cursor,token),refetchInterval:30000});
+  const active = useQuery({queryKey:["driver-trips","active",token],
+    queryFn:()=>api<Assignment[]>("/phone/trips/active",token),refetchInterval:10000});
+  const inProgress=Boolean(active.data?.length);
+  const options = [...(active.data ?? []),...(assignments.data?.items ?? []).filter(
+    item=>!active.data?.some(row=>row.id===item.id))];
+  const id=selection || options[0]?.id || "";
+  const selected = useQuery({queryKey:["driver-trips","selected",token,id],enabled:Boolean(id),
+    queryFn:()=>api<Assignment>("/phone/trips/"+id,token),refetchInterval:10000});
+  const trip=selected.data ?? options.find(item=>item.id===id);
+  const choices=trip && !options.some(item=>item.id===trip.id) ? [trip,...options] : options;
+  useTripLive(change=>{
+    if (!change || change.topics.includes("trips")) void client.invalidateQueries({queryKey:["driver-trips"]});
+  });
 
   async function update(id: string, action: "start" | "arrive") {
     setSaving(true);
@@ -356,6 +419,7 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
     try {
       const body = action === "start" ? JSON.stringify({ browser: await registerPhone() }) : undefined;
       await api(`/phone/trips/${id}/${action}`, token, { method: "POST", body });
+      setSelection(id);
       await client.invalidateQueries({ queryKey: ["driver-trips"] });
       await client.invalidateQueries({queryKey:["assigned-trip-history",true,id]});
     } catch (failure) { setError((failure as Error).message); }
@@ -364,20 +428,24 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
 
   return <section className="driver-trips">
     <h2>My trips</h2>
-    {assignments.isPending && <p role="status">Loading trips…</p>}
-    {(error || assignments.error) && <p role="alert" className="error">{error || assignments.error?.message}</p>}
-    {assignments.data?.length === 0 && <p>No trips assigned yet.</p>}
+    {(assignments.isPending || active.isPending) && <p role="status">Loading trips…</p>}
+    {(error || assignments.error || active.error || selected.error) &&
+      <p role="alert" className="error">{error || assignments.error?.message || active.error?.message || selected.error?.message}</p>}
+    {assignments.isSuccess && active.isSuccess && !choices.length && <p>No trips assigned yet.</p>}
+    <TripPager page={pages.length+1} next={assignments.data?.next} busy={assignments.isFetching}
+      back={()=>{setSelection("");setPages(old=>old.slice(0,-1));}}
+      forward={next=>{setSelection("");setPages(old=>[...old,next]);}}/>
     {trip && <>
-      {assignments.data && assignments.data.length > 1 && <select aria-label="My assigned trip" value={trip.id} onChange={event => setSelection(event.target.value)}>
-        {assignments.data.map(item => <option key={item.id} value={item.id}>{item.origin} → {item.destination} · {date(item.plannedStart)} · {status(item)}</option>)}
+      {choices.length > 1 && <select aria-label="My assigned trip" value={trip.id} onChange={event => setSelection(event.target.value)}>
+        {choices.map(item => <option key={item.id} value={item.id}>{item.origin} → {item.destination} · {date(item.plannedStart)} · {status(item)}</option>)}
       </select>}
       <TripDetails trip={trip} />
       <TripStops key={trip.id} id={trip.id} token={token} driver active={status(trip)==="In progress"}
         schedule={trip.cancelledAt || trip.arrivedAt ? null : trip.estimatedArrival} />
-      {!trip.startedAt && !trip.cancelledAt && <button className="secondary" disabled={saving || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
+      {!trip.startedAt && !trip.cancelledAt && <button className="secondary" disabled={saving || active.isPending || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
       {trip.startedAt && !trip.arrivedAt && <button className="secondary" disabled={saving} onClick={() => void update(trip.id, "arrive")}>Mark arrival</button>}
       {trip.startedAt && !trip.arrivedAt && <p>Keep GPS sharing active during this trip.</p>}
-      {!trip.cancelledAt && <TripHistoryPanel id={trip.id} token={token} driver />}
+      {!trip.cancelledAt && <TripHistoryPanel id={trip.id} token={token} driver closed={Boolean(trip.arrivedAt)} active={status(trip)==="In progress"} />}
     </>}
   </section>;
 }

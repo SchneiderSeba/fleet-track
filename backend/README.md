@@ -59,6 +59,12 @@ WorkHours.java expone /api/phone/work-hours (consulta propia, start, pulse y sto
 - Un viaje puede cambiarse únicamente mientras no haya iniciado ni sido cancelado. La cancelación no borra el viaje y queda visible para su conductor, sin botón de inicio. Un cambio de conductor quita el viaje de la lista del anterior. Los endpoints siguen aislados por organización.
 - En PostgreSQL, crear, editar, cancelar e iniciar toman un bloqueo transaccional sobre la fila de la organización antes de validar. Se comparan ventanas previstas `[salida, llegada)` de viajes pendientes o activos con el mismo conductor o vehículo; los viajes adyacentes se permiten. Un cruce devuelve HTTP 409 con el recurso afectado. Los registros anteriores a V10 no se modifican retroactivamente ni se inventa auditoría para ellos.
 
+### Páginas de despacho e historial cerrado (V29)
+
+`GET /api/admin/trips/page` filtra por `driver`, intervalo planificado superpuesto `from`/`to` y `status`; `GET /api/phone/trips/page` devuelve solo las asignaciones del conductor. Ambos entregan `items` y un cursor `next` de fecha e ID en orden descendente. Las listas `/active` se consultan aparte y la posición más reciente se busca solo para el viaje seleccionado en `GET /api/admin/trips/{id}`. Los listados anteriores conservan su contrato para clientes existentes.
+
+`GET .../{id}/history-revision` usa las mismas reglas de acceso que el historial completo y devuelve una revisión pequeña. La versión cambia al persistir GPS tardío, señales, reconstrucciones y cambios relevantes para las estadísticas del viaje cerrado. La revisión incluida en el historial completo comparte su snapshot de base de datos. Una pista de actividad de otro dispositivo no requiere volver a cargar la ruta.
+
 ## Historial para reproducir rutas
 
 El histórico de una asignación (ADMIN o el DRIVER asignado) devuelve `gaps[].reason` y `replacedEstimates`. Los intentos reemplazados se consultan aparte; el histórico por vehículo mantiene los campos `status`, `active` y `result`, incluyendo los intentos `SUPERSEDED`. Por viaje se incluyen hasta 200 geometrías reemplazadas dentro de la ventana y del perfil vial del viaje.

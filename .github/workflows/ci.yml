@@ -71,6 +71,15 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/work_hours_paging.py
+      - name: Verify paged dispatch and closed-route freshness
+        env:
+          FLEET_TEST_TRIP_PAGING: '1'
+          FLEET_TEST_COMPOSE: '1'
+          FLEET_TEST_CROSS_ORG: '1'
+        run: |
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/trip_pages.py
       - name: Verify incremental GPS reconstruction
         env:
           FLEET_TEST_INCREMENTAL_RECONSTRUCTION: '1'

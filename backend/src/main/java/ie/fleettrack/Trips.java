@@ -69,10 +69,11 @@ class Trips {
         }
     }
 
-    @GetMapping("/api/admin/trips")
-    List<MonitoredTrip> monitor(@AuthenticationPrincipal Jwt jwt) {
-        return db.query("SELECT " + ASSIGNMENT_COLUMNS + ", fix.latitude,fix.longitude,fix.recorded_at "
-            + ASSIGNMENT_FROM + """
+    record Cursor(OffsetDateTime plannedStart, UUID id) {}
+    record Page<T>(List<T> items, Cursor next) {}
+
+    private static final String ACTIVE = "t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL";
+    private static final String LAST_FIX = """
             LEFT JOIN LATERAL (
                 SELECT ST_Y(p.point) AS latitude, ST_X(p.point) AS longitude, p.recorded_at
                 FROM gps_positions p
@@ -80,12 +81,109 @@ class Trips {
                   AND (t.arrived_at IS NULL OR p.recorded_at<=t.arrived_at)
                 ORDER BY p.recorded_at DESC,p.sequence DESC LIMIT 1
             ) fix ON true
-            WHERE t.organization_id=?
-            ORDER BY (t.started_at IS NOT NULL AND t.arrived_at IS NULL) DESC, t.planned_start DESC
-            """, (row, index) -> new MonitoredTrip(assignment(row), row.getLong("driver_user_id"), row.getString("driver_email"),
-                row.getObject("recorded_at", OffsetDateTime.class) == null ? null :
-                    new Fix(row.getDouble("latitude"), row.getDouble("longitude"),
-                        row.getObject("recorded_at", OffsetDateTime.class)), row.getInt("dispatch_version")), jwt.getClaimAsString("org"));
+            """;
+
+    private MonitoredTrip monitored(java.sql.ResultSet row, int index) throws java.sql.SQLException {
+        var stamp=row.getObject("recorded_at",OffsetDateTime.class);
+        return new MonitoredTrip(assignment(row),row.getLong("driver_user_id"),row.getString("driver_email"),
+            stamp == null ? null : new Fix(row.getDouble("latitude"),row.getDouble("longitude"),stamp),
+            row.getInt("dispatch_version"));
+    }
+
+    private static final String MONITOR_COLUMNS = "SELECT " + ASSIGNMENT_COLUMNS +
+        ", fix.latitude,fix.longitude,fix.recorded_at " + ASSIGNMENT_FROM + LAST_FIX;
+
+    @GetMapping("/api/admin/trips")
+    List<MonitoredTrip> monitor(@AuthenticationPrincipal Jwt jwt) {
+        return db.query(MONITOR_COLUMNS + " WHERE t.organization_id=? ORDER BY (" + ACTIVE +
+            ") DESC,t.planned_start DESC,t.id DESC",this::monitored,jwt.getClaimAsString("org"));
+    }
+
+    @GetMapping("/api/admin/trips/{id}")
+    MonitoredTrip monitoredTrip(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
+        return db.query(MONITOR_COLUMNS+" WHERE t.organization_id=? AND t.id=?",this::monitored,
+            jwt.getClaimAsString("org"),id).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private record Filter(String where,List<Object> args) {}
+    private Filter adminFilter(Jwt jwt, Long driver, OffsetDateTime from, OffsetDateTime to, String status) {
+        if ((from==null)!=(to==null) || (from!=null && !to.isAfter(from)))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Provide a valid date window");
+        var where=new StringBuilder(" WHERE t.organization_id=?");
+        var args=new java.util.ArrayList<Object>();
+        args.add(jwt.getClaimAsString("org"));
+        if (driver!=null) {
+            where.append(" AND t.driver_user_id=?");
+            args.add(driver);
+        }
+        if (from!=null) {
+            where.append(" AND t.planned_start<? AND t.planned_arrival>?");
+            args.add(to); args.add(from);
+        }
+        if (status!=null) where.append(switch(status) {
+            case "Scheduled" -> " AND t.started_at IS NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL";
+            case "In progress" -> " AND ("+ACTIVE+")";
+            case "Arrived" -> " AND t.arrived_at IS NOT NULL AND t.cancelled_at IS NULL";
+            case "Cancelled" -> " AND t.cancelled_at IS NOT NULL";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown trip status");
+        });
+        return new Filter(where.toString(),args);
+    }
+
+    record DriverOption(long id,String name,String email) {}
+    @GetMapping("/api/admin/trips/drivers")
+    List<DriverOption> historicalDrivers(@AuthenticationPrincipal Jwt jwt) {
+        return db.query("""
+            SELECT u.id,u.name,u.email FROM users u WHERE u.organization_id=?
+              AND (u.role='DRIVER' OR EXISTS (
+                SELECT 1 FROM trips t WHERE t.organization_id=u.organization_id AND t.driver_user_id=u.id))
+            ORDER BY coalesce(u.name,u.email),u.id
+            """,(row,index)->new DriverOption(row.getLong(1),row.getString(2),row.getString(3)),jwt.getClaimAsString("org"));
+    }
+
+    @GetMapping("/api/admin/trips/active")
+    List<MonitoredTrip> active(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) Long driver,
+        @RequestParam(required=false) OffsetDateTime from,@RequestParam(required=false) OffsetDateTime to,
+        @RequestParam(required=false) String status) {
+        var filter=adminFilter(jwt,driver,from,to,status);
+        // Active trips are pinned without a GPS lookup per row. Only the selected trip requests its latest fix.
+        return db.query("SELECT "+ASSIGNMENT_COLUMNS+ASSIGNMENT_FROM+filter.where()+" AND ("+ACTIVE+
+            ") ORDER BY t.planned_start DESC,t.id DESC",(row,index)->new MonitoredTrip(
+                assignment(row),row.getLong("driver_user_id"),row.getString("driver_email"),null,row.getInt("dispatch_version")),
+            filter.args().toArray());
+    }
+
+    @GetMapping("/api/admin/trips/page")
+    Page<MonitoredTrip> monitoredPage(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) Long driver,
+        @RequestParam(required=false) OffsetDateTime from,@RequestParam(required=false) OffsetDateTime to,
+        @RequestParam(required=false) String status,@RequestParam(defaultValue="25") int limit,
+        @RequestParam(required=false) OffsetDateTime before,@RequestParam(required=false) UUID beforeId) {
+        var filter=adminFilter(jwt,driver,from,to,status);
+        var query=pageFilter(filter,before,beforeId,limit);
+        var values=db.query("SELECT "+ASSIGNMENT_COLUMNS+ASSIGNMENT_FROM+query.where(),(row,index)->new MonitoredTrip(
+            assignment(row),row.getLong("driver_user_id"),row.getString("driver_email"),null,row.getInt("dispatch_version")),
+            query.args().toArray());
+        return page(values,limit,MonitoredTrip::assignment);
+    }
+
+    private static Filter pageFilter(Filter filter,OffsetDateTime before,UUID beforeId,int limit) {
+        if (limit<1 || limit>100 || (before==null)!=(beforeId==null))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid trip page");
+        var args=new java.util.ArrayList<>(filter.args());
+        String where=filter.where()+" AND NOT ("+ACTIVE+")";
+        if (before!=null) {
+            where+=" AND (t.planned_start,t.id)<(?,?)";
+            args.add(before); args.add(beforeId);
+        }
+        args.add(limit+1);
+        return new Filter(where+" ORDER BY t.planned_start DESC,t.id DESC LIMIT ?",args);
+    }
+
+    private static <T> Page<T> page(List<T> values,int limit,java.util.function.Function<T,Assignment> lookup) {
+        if(values.size()<=limit) return new Page<>(values,null);
+        var items=values.subList(0,limit);
+        var last=lookup.apply(items.getLast());
+        return new Page<>(items,new Cursor(last.plannedStart(),last.id()));
     }
 
     @PostMapping("/api/admin/trips")
@@ -306,6 +404,30 @@ class Trips {
             ORDER BY (t.started_at IS NOT NULL AND t.arrived_at IS NULL) DESC,
                 (t.arrived_at IS NULL AND t.cancelled_at IS NULL) DESC,t.planned_start DESC
             """, (row, index) -> assignment(row), jwt.getClaimAsString("org"), jwt.getSubject());
+    }
+
+    private static final String DRIVER_FILTER = " WHERE t.organization_id=? AND u.email=? AND u.role='DRIVER'";
+
+    @GetMapping("/api/phone/trips/{id}")
+    Assignment assignedTrip(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
+        return db.query("SELECT "+ASSIGNMENT_COLUMNS+ASSIGNMENT_FROM+DRIVER_FILTER+" AND t.id=?",
+            (row,index)->assignment(row),jwt.getClaimAsString("org"),jwt.getSubject(),id).stream().findFirst()
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @GetMapping("/api/phone/trips/active")
+    List<Assignment> assignedActive(@AuthenticationPrincipal Jwt jwt) {
+        return db.query("SELECT "+ASSIGNMENT_COLUMNS+ASSIGNMENT_FROM+DRIVER_FILTER+" AND ("+ACTIVE+")",
+            (row,index)->assignment(row),jwt.getClaimAsString("org"),jwt.getSubject());
+    }
+
+    @GetMapping("/api/phone/trips/page")
+    Page<Assignment> assignedPage(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="25") int limit,
+        @RequestParam(required=false) OffsetDateTime before,@RequestParam(required=false) UUID beforeId) {
+        var filter=pageFilter(new Filter(DRIVER_FILTER,List.of(jwt.getClaimAsString("org"),jwt.getSubject())),before,beforeId,limit);
+        var values=db.query("SELECT "+ASSIGNMENT_COLUMNS+ASSIGNMENT_FROM+filter.where(),(row,index)->assignment(row),
+            filter.args().toArray());
+        return page(values,limit,java.util.function.Function.identity());
     }
 
     @PostMapping("/api/phone/trips/{id}/start")

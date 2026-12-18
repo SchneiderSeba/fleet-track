@@ -543,7 +543,7 @@ function ControlRoom({session, signOut}: {session: Session; signOut: (reason?: s
           openVehicle={vehicleId=>{setId(vehicleId);setPage("Overview");}}
           openTrip={tripId=>{setTripTarget(tripId);setPage("Trips");}} />}
         {page === "Work hours" && <WorkHours token={session.token} admin />}
-        {page === "Trips" && <AdminTrips token={session.token} vehicles={vehicles} initialTripId={tripTarget} />}
+        {page === "Trips" && <AdminTrips liveConnected={connected} token={session.token} vehicles={vehicles} initialTripId={tripTarget} />}
       </div>
     </main>
   </div>;

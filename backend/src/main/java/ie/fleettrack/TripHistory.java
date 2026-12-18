@@ -35,7 +35,9 @@ class TripHistory {
         this.efficiency = efficiency;
     }
 
-    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan, TripEfficiency.Plan comparison) {}
+    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan,
+                  TripEfficiency.Plan comparison, String revision) {}
+    record Revision(String revision, String deviceId, boolean closed) {}
     record Point(double latitude, double longitude, OffsetDateTime time, Double speed,
                  String provenance, boolean offRoute, boolean signalGap,
                  boolean simulated, String simulationTrace) {}
@@ -47,7 +49,8 @@ class TripHistory {
     record Motion(long movingSeconds,long stoppedSeconds,long transitionSeconds,long unknownSpeedSeconds) {}
     record History(List<Point> points, List<Gap> gaps, List<Stop> stops, JsonNode plannedRoute,
                    String vehicleProfile, long elapsedSeconds, long movingSeconds, long unknownSeconds,
-                   boolean truncated, Motion motion, TripEfficiency.Report efficiency, List<ReplayAttempt> replacedEstimates) {}
+                   boolean truncated, Motion motion, TripEfficiency.Report efficiency, List<ReplayAttempt> replacedEstimates,
+                   Revision revision) {}
 
     @GetMapping("/api/admin/trips/{id}/history")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -61,14 +64,40 @@ class TripHistory {
         return history(jwt, id, jwt.getSubject());
     }
 
+    @GetMapping("/api/admin/trips/{id}/history-revision")
+    Revision adminRevision(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
+        return revision(jwt,id,null);
+    }
+
+    @GetMapping("/api/phone/trips/{id}/history-revision")
+    Revision driverRevision(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
+        return revision(jwt,id,jwt.getSubject());
+    }
+
+    private Revision revision(Jwt jwt,UUID id,String driver) {
+        return db.query("""
+            SELECT coalesce(r.version,0)::text AS revision,t.gps_device_id,t.arrived_at IS NOT NULL AS closed
+            FROM trips t JOIN users u ON u.organization_id=t.organization_id AND u.id=t.driver_user_id
+            LEFT JOIN trip_history_revision r ON r.trip_id=t.id
+            WHERE t.id=? AND t.organization_id=?
+            """ + (driver == null ? "" : " AND u.email=? AND u.role='DRIVER'"),
+            (row,index)->new Revision(row.getString("revision"),row.getString("gps_device_id"),row.getBoolean("closed")),
+            scope(jwt,id,driver)).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private static Object[] scope(Jwt jwt,UUID id,String driver) {
+        return driver == null ? new Object[]{id,jwt.getClaimAsString("org")} : new Object[]{id,jwt.getClaimAsString("org"),driver};
+    }
+
     private History history(Jwt jwt, UUID id, String driver) {
         var trips = db.query("""
             SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,ST_AsGeoJSON(t.planned_route) AS route,
                 t.organization_id,t.driver_user_id,t.planned_start,t.planned_arrival,
-                v.planned_visits,v.visited,v.skipped,v.pending,
+                v.planned_visits,v.visited,v.skipped,v.pending,coalesce(r.version,0)::text AS revision,
                 (ST_Length(t.planned_route::geography)/1000)::numeric AS route_km,x.planned_km
             FROM trips t JOIN users u ON u.organization_id=t.organization_id AND u.id=t.driver_user_id
             LEFT JOIN trip_efficiency_inputs x ON x.organization_id=t.organization_id AND x.trip_id=t.id
+            LEFT JOIN trip_history_revision r ON r.trip_id=t.id
             CROSS JOIN LATERAL (
                 SELECT count(*) AS planned_visits,
                     count(*) FILTER (WHERE outcome='VISITED') AS visited,
@@ -86,12 +115,11 @@ class TripHistory {
                     row.getObject("arrived_at",OffsetDateTime.class),
                     row.getInt("planned_visits") == 0 ? null : new TripEfficiency.Visits(row.getInt("planned_visits"),
                         row.getInt("visited"),row.getInt("skipped"),row.getInt("pending")),
-                    row.getBigDecimal("route_km"),row.getBigDecimal("planned_km"))),
-            driver == null ? new Object[]{id,jwt.getClaimAsString("org")} : new Object[]{id,jwt.getClaimAsString("org"),driver});
+                    row.getBigDecimal("route_km"),row.getBigDecimal("planned_km")),row.getString("revision")),scope(jwt,id,driver));
         if (trips.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Window trip = trips.getFirst();
         if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false,
-            new Motion(0,0,0,0),efficiency.report(trip.comparison(),null,List.of(),0,null,false,false,driver == null), List.of());
+            new Motion(0,0,0,0),efficiency.report(trip.comparison(),null,List.of(),0,null,false,false,driver == null), List.of(),new Revision(trip.revision(),trip.device(),false));
         OffsetDateTime end = trip.arrival() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.arrival();
         var points = db.query("""
             WITH fixes AS (
@@ -235,7 +263,7 @@ class TripHistory {
         return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated,
             new Motion(moving,stopped,transition,unknownSpeed),
             efficiency.report(trip.comparison(),end,gaps,stops.size(),classified == 0 ? null : travelled,
-                missingSpeed,truncated,includeCosts), replaced);
+                missingSpeed,truncated,includeCosts), replaced,new Revision(trip.revision(),trip.device(),trip.arrival()!=null));
     }
 
     private static long boundaryGap(List<Gap> gaps, OffsetDateTime start, OffsetDateTime end) {

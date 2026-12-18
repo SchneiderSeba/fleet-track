@@ -81,3 +81,5 @@ V28 guarda revisiones por organización, tema y dispositivo en
 y permiten consolidar avisos entre varias instancias sin leer el historial
 GPS. Al borrar un dispositivo se eliminan sus contadores y se emite un
 cambio general de la organización.
+
+V29 añade índices de despacho por organización/conductor, fecha e ID, además de un índice de ventana GPS para viajes cerrados. `trip_history_revision` registra cambios por viaje cerrado; no almacena ni duplica los puntos GPS.

@@ -75,6 +75,12 @@ En **Trips → Dispatch board**, filtra por fecha prevista en la zona del navega
 
 El seguimiento de GPS y el historial de ruta se conservan para viajes activos y finalizados, cuyo plan de despacho es de solo lectura. **Dispatch history** muestra el actor y los cambios. **Driver GPS → My trips** muestra el nuevo plan al actualizarse la lista; un viaje cancelado queda visible sin acciones de salida o llegada.
 
+### Listado de viajes e historial cerrado
+
+El tablero aplica fecha planificada, conductor y estado en el servidor. La fecha respeta el día local; el historial usa páginas de 25 y los viajes activos que coinciden con los filtros quedan por encima de la página. Al cambiar de página, el panel conserva el viaje seleccionado y consulta solo la última posición de ese viaje. La vista del conductor también pagina las asignaciones no activas y mantiene visible su viaje activo.
+
+Un historial activo sigue actualizándose. Cuando el viaje termina, los avisos de cambios del dispositivo y la reconexión consultan primero una revisión pequeña; el mapa completo se descarga solo si cambió el historial. En móvil y cuando se pierde un aviso hay una comprobación ligera cada 30 segundos, no una descarga periódica de la ruta.
+
 ## Reproducción de rutas
 
 En **Trip history**, o en **Route history** de una asignación en el panel o en Driver GPS, los controles de reproducción y el teclado recorren el mapa. **Previous/Next event** y las flechas del control de tiempo saltan a mediciones, bordes y centros de huecos. La ficha bajo el control explica la evidencia en ese instante. No se mueve ningún marcador durante un hueco desconocido ni entre mediciones continuas sin lectura en el instante seleccionado.

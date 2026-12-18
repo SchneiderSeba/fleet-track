@@ -78,6 +78,8 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 
 **Panel en vivo:** V28 agrupa avisos de cambio por organización, conserva la caducidad de sesiones y deja de renovar vehículos y analítica en pantallas que no los muestran. Los estados de conexión envejecen aunque no llegue ningún evento.
 
+**Viajes e historial:** V29 filtra y pagina los viajes en el servidor, con los activos fijos en el tablero. Los viajes cerrados solo vuelven a descargar el historial si cambió su revisión. Medición local sin compresión: 173.309 B para la lista de 360 viajes frente a 12.002 B en una página; 333.825 B para la ruta de 1.800 puntos frente a 69 B al comprobar su revisión. No son mediciones de producción.
+
 El [objetivo inicial](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/ROADMAP.md#L10) abarca hasta 100 vehículos. Estos son costes deducidos del código. El tiempo real depende del volumen, la red y los planes de consulta.
 
 | Prioridad | Evidencia | Primer cambio y medida |

@@ -1,10 +1,12 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Efficiency, TripEfficiencyPanel } from "./TripEfficiency";
 import { RouteReplay } from "./RouteReplay";
+import { useTripLive } from "./tripLive";
 import { timelineOf, type ReplayFix, type ReplayGap, type ReplacedEstimate } from "./routeReplay";
 
+type Revision = {revision: string; deviceId: string | null; closed: boolean};
 type History = {
   points: (ReplayFix & {simulated?: boolean; simulationTrace?: string | null})[];
   gaps: ReplayGap[];
@@ -18,6 +20,7 @@ type History = {
   motion?: {movingSeconds: number; stoppedSeconds: number; transitionSeconds: number; unknownSpeedSeconds: number};
   truncated: boolean;
   efficiency?: Efficiency;
+  revision?: Revision;
 };
 
 const clock = (at: string) => new Date(at).toLocaleTimeString();
@@ -34,9 +37,36 @@ function AssignedReplay({history}: {history:History}) {
   return <RouteReplay model={timeline} planned={planned} />;
 }
 
-export function TripHistoryPanel({ id, token, driver }: { id: string; token: string; driver?: boolean }) {
+export function TripHistoryPanel({ id, token, driver, closed = false, active = false }:
+  { id: string; token: string; driver?: boolean; closed?: boolean; active?: boolean }) {
+  const client=useQueryClient();
+  const path=`/${driver ? "phone" : "admin"}/trips/${id}/history`;
   const query = useQuery({ queryKey: ["assigned-trip-history", Boolean(driver), id, token],
-    queryFn: () => api<History>(`/${driver ? "phone" : "admin"}/trips/${id}/history`, token), refetchInterval: 10000 });
+    queryFn: () => api<History>(path,token),refetchInterval:active ? 10000 : false,
+    refetchOnWindowFocus:!closed,refetchOnReconnect:!closed,refetchOnMount:!closed });
+  const metadata=useQuery({queryKey:["assigned-trip-history-revision",Boolean(driver),id,token],
+    queryFn:()=>api<Revision>(path+"-revision",token),enabled:closed,
+    // Cheap repair on missed events and on driver phones, whose sessions do not use the admin WebSocket.
+    refetchInterval:30000,refetchOnMount:"always"});
+  const checked=metadata.data;
+  const current=query.data?.revision;
+  const refresh=query.refetch;
+  useEffect(()=>{
+    if (closed && checked?.closed && (!current?.closed || BigInt(checked.revision)>BigInt(current.revision))) {
+      void refresh();
+      if (!driver) void client.invalidateQueries({queryKey:["trip-selected",token,id]});
+    }
+  },[closed,checked,current,refresh,client,driver,token,id]);
+  useTripLive(change=>{
+    if (!closed) {
+      if (!active && (!change || change.topics.includes("trips"))) void refresh();
+      return;
+    }
+    if (!change || (change.topics.includes("history")
+      && (!current?.deviceId || !change.devices || change.devices.includes(current.deviceId)))) {
+      void metadata.refetch();
+    }
+  });
   if (query.isPending) return <p className="empty" role="status">Loading route history…</p>;
   if (query.isError) return <p className="empty error" role="alert">{query.error.message}</p>;
   const history=query.data;

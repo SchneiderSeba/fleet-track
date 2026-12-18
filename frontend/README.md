@@ -168,3 +168,13 @@ fuera de las pantallas que usan vehículos tampoco se descarga su lista.
 La flota pasa a demorada (12 s) o desconectada (30 s) según la última señal,
 sin descargar de nuevo todas las unidades. Si el canal en vivo no está
 disponible, las vistas activas conservan el sondeo de respaldo.
+
+### Estructura de la interfaz web
+
+`src/main.tsx` monta React, el tema y la caché. `App.tsx` conserva la sesión
+y decide si mostrar la web de administración o la vista de conductor;
+`Login.tsx` presenta el formulario. En `src/workspace/`, `ControlRoom.tsx`
+coordina la navegación y la selección. Flota en vivo, mapa, historial de
+vehículo, reconstrucción y simulación tienen componentes propios. La
+conexión WebSocket y las consultas del panel viven en hooks separados.
+La estructura no cambia rutas, diseño ni permisos.

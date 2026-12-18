@@ -159,3 +159,35 @@ test("permanent invalid entries are retained without starving valid records",asy
   assert.deepEqual(await q.batch(),[]);
   db.close();
 });
+
+test("revoked session cannot drain GPS; same account resumes after reauthentication",async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {globalThis.fetch=original;});
+  let db = await openPhoneDatabase();
+  let q = new PhoneOutbox(db,owner("7"));
+  await q.initialize();
+  await q.markStarted(await q.startId(),"shift-revoked",false);
+  const pending = await q.enqueuePosition(fix);
+  globalThis.fetch = async () => new Response(null,{status:401});
+  await assert.rejects(syncOutbox(q,"revoked-token",async () => "browser"),{status:401});
+  assert.equal((await q.snapshot()).pendingPositions,1);
+  db.close();
+  db = await openPhoneDatabase();
+  q = new PhoneOutbox(db,owner("7"));
+  await q.initialize();
+  const freshAccount = new PhoneOutbox(db,owner("8"));
+  await freshAccount.initialize();
+  assert.equal((await freshAccount.snapshot()).pendingPositions,0);
+  const sent=[];
+  globalThis.fetch = async (path,options) => {
+    assert.equal(options.headers.get("Authorization"),"Bearer new-token");
+    if (path.endsWith("/heartbeat")) return new Response(null,{status:204});
+    if (path.endsWith("/positions")) sent.push(JSON.parse(options.body).eventId);
+    return Response.json({committed:true});
+  };
+  await syncOutbox(q,"new-token",async () => "browser");
+  await syncOutbox(q,"new-token",async () => "browser");
+  assert.deepEqual(sent,[pending.eventId]);
+  assert.equal((await q.snapshot()).pendingPositions,0);
+  db.close();
+});

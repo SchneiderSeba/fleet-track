@@ -52,3 +52,8 @@ V17 incorpora catálogo, ubicaciones por depósito o vehículo, saldos y movimie
 V18 incorpora series y entregas; un índice parcial impide dos asignaciones activas para el mismo equipo. La devolución dañada no repone stock. V19 incorpora proveedores, pedidos, recepciones idempotentes por pedido y UUID, y alertas de stock con un único incidente abierto por artículo y organización. Las tres migraciones son aditivas.
 
 V20 añade `phone_trackers`: el registro de un teléfono relaciona organización, cuenta, navegador e ID de Traccar, guarda alta y revocación y conserva referencias históricas. No se rellenan los propietarios de dispositivos anteriores por coincidencia de correo ni se reescriben posiciones.
+
+V21 añade `users.session_version` (entero positivo, valor inicial 1). La revisión
+se incrementa en la misma operación que modifica credenciales, correo, rol o
+desactiva una cuenta; la revocación manual también la incrementa y se audita.
+La migración no cambia contraseñas, posiciones ni jornadas.

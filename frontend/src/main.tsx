@@ -1,10 +1,10 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { divIcon } from "leaflet";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { WorkHours } from "./WorkHours";
 import { Phone } from "./Phone";
 import { Administration } from "./Administration";
@@ -46,7 +46,7 @@ const vehicleMarkers = {
 };
 const resultOf = (attempt: Attempt) => attempt.result ? JSON.parse(attempt.result) as Result : undefined;
 
-function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: boolean}) {
+function Login({ onLogin, phone, notice }: {onLogin: (session: Session) => void; phone: boolean; notice?: string}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -73,6 +73,7 @@ function Login({ onLogin, phone }: {onLogin: (session: Session) => void; phone: 
     <p>{phone ? "Use your driver account to share your GPS." : "Use your fleet account to monitor vehicles."}</p>
     <label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
     <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
+    {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
   </form></main>;
@@ -340,8 +341,11 @@ function App() {
     if (session.role === "DRIVER" && !mobile) window.location.replace("/driver");
     if (session.role !== "DRIVER" && mobile) window.location.replace("/");
   }, [session, mobile]);
-  function signOut() { sessionStorage.removeItem(sessionKey); queryClient.clear(); setSession(null); }
-  if (!session) return <Login phone={mobile} onLogin={value => {
+  const [notice,setNotice] = useState<string>();
+  const signOut = useCallback((reason?: string) => {
+    sessionStorage.removeItem(sessionKey); queryClient.clear(); setNotice(reason); setSession(null);
+  },[sessionKey]);
+  if (!session) return <Login phone={mobile} notice={notice} onLogin={value => {
     sessionStorage.setItem(sessionKey, JSON.stringify(value)); setSession(value);
   }} />;
   if ((session.role === "DRIVER") !== mobile) return null;
@@ -373,7 +377,7 @@ function WorkspaceNavigation({page, session, navigate, signOut}: {
     <div className="account">
       <span className="avatar" aria-hidden="true">{session.email.slice(0, 2).toUpperCase()}</span>
       <div className="account-details"><strong title={session.email}>{session.email.split("@")[0]}</strong><small>{displayStatus(session.role)}</small></div>
-      <button className="quiet sign-out" type="button" title="Sign out" aria-label="Sign out" onClick={signOut}><Icon name="logout" /></button>
+      <button className="quiet sign-out" type="button" title="Sign out" aria-label="Sign out" onClick={() => signOut()}><Icon name="logout" /></button>
     </div></>;
   return <>
     <aside className="desktop-nav">{brand}{contents}</aside>
@@ -398,7 +402,7 @@ function WorkspaceNavigation({page, session, navigate, signOut}: {
 
 const outcomeColors = ["var(--online)", "var(--warn)", "var(--danger)", "var(--muted)"];
 
-function ControlRoom({session, signOut}: {session: Session; signOut: () => void}) {
+function ControlRoom({session, signOut}: {session: Session; signOut: (reason?: string) => void}) {
   const [page, setPage] = useState(pages[0]);
   const [tripTarget,setTripTarget] = useState("");
   const [id, setId] = useState("");
@@ -415,16 +419,22 @@ function ControlRoom({session, signOut}: {session: Session; signOut: () => void}
         setConnected(true);
         void client.invalidateQueries({queryKey: ["vehicles"]});
       };
-      socket.onclose = () => {
+      socket.onclose = event => {
         if (!active) return;
+        if (event.code === 1008) { signOut("Your session ended. Sign in again."); return; }
         setConnected(false);
         timer = window.setTimeout(connect, 5000);
       };
     }
     connect();
     return () => { active = false; window.clearTimeout(timer); socket?.close(); };
-  }, [session.token, client]);
+  }, [session.token, client, signOut]);
   const vehiclesQuery = useQuery({queryKey: ["vehicles"], queryFn: () => api<Vehicle[]>("/vehicles", session.token), refetchInterval: connected ? false : 4500});
+  useEffect(() => {
+    if (vehiclesQuery.error instanceof ApiError && vehiclesQuery.error.status === 401) {
+      signOut("Your session ended. Sign in again.");
+    }
+  },[vehiclesQuery.error,signOut]);
   const analytics = useQuery({queryKey: ["analytics"], queryFn: () => api<{attempts: Attempt[]}>("/analytics", session.token), refetchInterval: 8000});
   const vehicles = vehiclesQuery.data ?? [];
   const attempts = analytics.data?.attempts ?? [];

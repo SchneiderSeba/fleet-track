@@ -74,14 +74,14 @@ class Auth {
         if (body.email() == null || body.password() == null || body.password().length() > 72) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
-        var users = db.queryForList("SELECT id,organization_id,email,password_hash,enabled,role FROM users WHERE lower(email) = lower(?)", body.email());
+        var users = db.queryForList("SELECT id,organization_id,email,password_hash,enabled,role,session_version FROM users WHERE lower(email) = lower(?)", body.email());
         var user = users.isEmpty() ? Map.<String, Object>of() : users.getFirst();
         boolean valid = passwords.matches(body.password(), (String) user.getOrDefault("password_hash", fakeHash));
         if (!valid || !Boolean.TRUE.equals(user.get("enabled"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var claims = JwtClaimsSet.builder().subject((String) user.get("email"))
             .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
             .claim("org", user.get("organization_id")).claim("role", user.get("role"))
-            .claim("uid", user.get("id")).build();
+            .claim("uid", user.get("id")).claim("sv",user.get("session_version")).build();
         return Map.of("token", encoder.encode(JwtEncoderParameters.from(
             JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue(), "role", (String) user.get("role"),
             "accountId", user.get("id").toString(), "organizationId", (String) user.get("organization_id"));

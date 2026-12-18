@@ -22,7 +22,7 @@ El backend calcula el dispositivo con organización, correo y navegador. El móv
 - Migrar la cola antigua únicamente cuando pueda comprobarse su propietario. Si hay ambigüedad, conservarla pendiente de revisión sin reenviarla.
 - **Cierre** — Cambiar el correo con lecturas pendientes y comprobar que la misma persona puede sincronizarlas una vez. Una segunda cuenta que reciba ese correo en el mismo teléfono debe empezar con su propia cola.
 
-**Seguimiento:** V20 implementa este cambio en una rama de revisión. Las colas antiguas sin propietario verificable permanecen en el navegador; ver el [ADR de identidad del GPS](adr/0011-phone-tracker-ownership.md).
+**Seguimiento:** V20 implementa este cambio. Las colas antiguas sin propietario verificable permanecen en el navegador; ver el [ADR de identidad del GPS](adr/0011-phone-tracker-ownership.md).
 
 ### Alta · El cambio de contraseña deja sesiones anteriores activas
 
@@ -33,6 +33,8 @@ El control actual comprueba usuario, organización, correo, rol y estado activo,
 - Añadir una versión de sesión por usuario y renovarla al cambiar contraseña, revocar sesiones o desactivar la cuenta. Validarla en el mismo control compartido.
 - Coordinar la reautenticación durante jornadas largas. [Phone.tsx:82](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/frontend/src/Phone.tsx#L82) pide iniciar sesión de nuevo al recibir un error de autorización. Medir cuánto tiempo queda el panel sin posiciones recientes y conservar siempre las lecturas pendientes.
 - **Cierre** — La sesión anterior pierde acceso HTTP y el canal en vivo se cierra en su próxima validación. Al volver a entrar, se recupera exclusivamente la cola del titular.
+
+**Seguimiento:** V21 incorpora la revocación en HTTP y en el canal en vivo, incluida la acción de Administración. El ensayo local cerró el WebSocket anterior en 3,5 s y la prueba de almacenamiento recuperó la cola del titular después de un 401. Sigue pendiente medir en un teléfono físico el intervalo real sin posiciones recientes.
 
 ### Alta condicionada al despliegue · Cuentas automáticas de demostración
 

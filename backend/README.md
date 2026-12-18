@@ -133,3 +133,14 @@ El consumo desde una ubicación de vehículo conserva su coste medio ponderado s
 El inicio de sesión devuelve `organizationId` y `accountId` como texto. Driver GPS usa `/api/phone/trackers/{browser}`. La API comprueba propietario, organización, navegador y revocación en registro, posiciones, señales, heartbeat e inicio de viaje; no se autoriza el envío por presentar un ID de dispositivo. El correo sigue siendo el inicio de sesión, no la identidad del GPS.
 Un dispositivo anterior conserva su ID de Traccar cuando se presenta el navegador anterior y el historial de vínculos confirma un único propietario, con la cuenta actual. No se reasignan posiciones ni vínculos históricos. Si no puede confirmarse el dispositivo, se registra uno nuevo sin reemplazar el que esté asignado al vehículo. El administrador puede revocar el anterior desde **Administration → Devices** tras comprobarlo.
 **Revoke tracker** cierra el vínculo actual y bloquea la telemetría de esa inscripción sin borrar posiciones ni impedir el cierre de una jornada del titular. El registro queda revocado: volver a iniciar sesión no lo reactiva. Para sustituirlo, usar otro perfil de navegador o teléfono tras verificar que no queden datos que deba conservar el original.
+
+### Revocación de sesiones (V21)
+
+Cambiar la contraseña, cambiar el correo o el rol, desactivar una cuenta o revocar
+sus sesiones invalida los tokens anteriores. Reactivar la cuenta no los recupera.
+Un ADMIN puede usar `POST /api/admin/users/{id}/revoke-sessions` para su organización
+(204); queda auditado y no modifica las credenciales ni las asignaciones GPS.
+HTTP comprueba la versión en cada petición autenticada y el canal en vivo cierra
+la sesión anterior con código 1008 en su próxima validación (cada 3,5 s).
+Los tokens anteriores a V21 se aceptan como versión inicial hasta la primera
+revocación o su vencimiento. No se amplía la vigencia de una hora.

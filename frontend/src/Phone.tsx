@@ -17,7 +17,7 @@ type Connection = "Offline" | "Network available" | "FleetTrack unavailable" | "
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
 export function Phone({ token, organizationId, accountId, email, signOut }:
-  {token: string; organizationId: string; accountId: string; email: string; signOut: () => void}) {
+  {token: string; organizationId: string; accountId: string; email: string; signOut: (reason?: string) => void}) {
   const query = useQueryClient();
   const outbox = useRef<PhoneOutbox>();
   const watch = useRef<number>();
@@ -41,6 +41,11 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
   const [storageFailed,setStorageFailed] = useState(false);
   const [shellReady,setShellReady] = useState(false);
   const [last,setLast] = useState<GpsFix>();
+
+  function showAuthRequired() {
+    setNetwork("Sign-in required");
+    setSyncIssue("Sign in again on this phone to sync its saved records.");
+  }
 
   function showRevocation() {
     revoked.current = true;
@@ -99,11 +104,13 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
         showRevocation();
         return;
       }
-      const auth = error instanceof ApiError && [401,403].includes(error.status);
+      if (error instanceof ApiError && [401,403].includes(error.status)) {
+        showAuthRequired();
+        return;
+      }
       const lost = !navigator.onLine;
-      setNetwork(lost ? "Offline" : auth ? "Sign-in required" : "FleetTrack unavailable");
-      setSyncIssue(auth ? "Sign in again on this phone to sync its saved records."
-        : lost ? "" : "Saved records will retry when FleetTrack can be reached.");
+      setNetwork(lost ? "Offline" : "FleetTrack unavailable");
+      setSyncIssue(lost ? "" : "Saved records will retry when FleetTrack can be reached.");
     }
 
     async function flush() {
@@ -174,7 +181,7 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
       const current = await refresh();
       if (current && navigator.onLine) void phoneDevice(token,current.browser).then(info => {
         if (!disposed && !registered.current) setDevice(info);
-      }).catch(error => { if (error instanceof ApiError && error.status === 410) issue(error); });
+      }).catch(error => { if (error instanceof ApiError && [401,403,410].includes(error.status)) issue(error); });
       void flush();
     }
     void restore().catch(error => {
@@ -276,6 +283,7 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
     } catch (error) {
       if (mounted.current) {
         if (error instanceof ApiError && error.status === 410) showRevocation();
+        else if (error instanceof ApiError && [401,403].includes(error.status)) showAuthRequired();
         else setMessage(errorText(error));
       }
     } finally {operation.current = false;if (mounted.current) setBusy(false);}
@@ -308,6 +316,10 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
       {(snapshot?.stop || syncIssue || message) && <div className="phone-status" role="status">
         {snapshot?.stop && <strong>Shift closure pending sync</strong>}
         {syncIssue && <span>{syncIssue}</span>}{message && <span>{message}</span>}
+        {network === "Sign-in required" && <button className="secondary" type="button" onClick={() => {
+          clearWatch();
+          signOut("Sign in with the same account to sync saved GPS readings. Resume sharing to capture new readings.");
+        }}>Sign in again</button>}
       </div>}
       {last && <p className="coordinates">Last saved fix: {last.latitude.toFixed(5)}, {last.longitude.toFixed(5)} · ±{Math.round(last.accuracy)} m</p>}
       <div className="phone-stats">

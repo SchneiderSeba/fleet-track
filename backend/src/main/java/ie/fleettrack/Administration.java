@@ -182,11 +182,25 @@ class Administration {
         int changed = db.update("""
             UPDATE users SET email=?,password_hash=COALESCE(?,password_hash),role=?,
                 name=CASE WHEN ?::text IS NULL THEN name ELSE NULLIF(?,'') END,
-                enabled=COALESCE(?,enabled)
+                enabled=COALESCE(?,enabled),
+                session_version=session_version + CASE WHEN ?::text IS NOT NULL OR email<>? OR role<>?
+                    OR (enabled AND ?::boolean IS FALSE) THEN 1 ELSE 0 END
             WHERE organization_id=? AND id=?
               AND (email<>? OR (?='ADMIN' AND email=? AND coalesce(?,true)))
-            """, email,hash,user.role(),name,name,user.enabled(),org,userId,jwt.getSubject(),user.role(),email,user.enabled());
+            """, email,hash,user.role(),name,name,user.enabled(),hash,email,user.role(),user.enabled(),org,userId,jwt.getSubject(),user.role(),email,user.enabled());
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+
+    @PostMapping("/users/{id}/revoke-sessions")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void revokeSessions(@AuthenticationPrincipal Jwt jwt,@PathVariable long id) {
+        Tracking.requireAdmin(jwt);
+        String org = jwt.getClaimAsString("org");
+        if (db.update("UPDATE users SET session_version=session_version+1 WHERE organization_id=? AND id=?",org,id)==0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        tracking.audit(jwt,"revoke:user-sessions:"+id);
     }
 
     @PostMapping("/devices/{id}/revoke-tracker")

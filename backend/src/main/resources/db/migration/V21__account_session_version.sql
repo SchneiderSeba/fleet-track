@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN session_version bigint NOT NULL DEFAULT 1
+    CHECK (session_version > 0);

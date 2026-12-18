@@ -77,6 +77,16 @@ export function Administration({token}: {token: string}) {
     } catch (error) { setMessage((error as Error).message); }
   }
 
+  async function revokeSessions(item: Asset) {
+    if (busy || !window.confirm(`End all sessions for ${item.name || item.email || item.id}? They will need to sign in again.`)) return;
+    setBusy(true); setMessage("");
+    try {
+      await api(`/admin/users/${encodeURIComponent(String(item.id))}/revoke-sessions`,token,{method:"POST"});
+      setMessage("Sessions revoked.");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function revokeTracker(item: Asset) {
     if (busy || !window.confirm(`Revoke ${item.name || item.id}? It will stop sharing GPS. Route history is kept.`)) return;
     setBusy(true); setMessage("");
@@ -177,6 +187,8 @@ export function Administration({token}: {token: string}) {
             <button type="button" className="secondary" disabled={busy} onClick={() => {
               setFormOpen(false); setPhotoTarget(undefined); setRecordTarget(item); setMessage("");
             }}>{tab === "users" ? "Employee profile" : "Permits & documents"}</button>}
+          {tab === "users" && <button type="button" className="secondary" disabled={busy}
+            onClick={() => void revokeSessions(item)}>Revoke sessions</button>}
           {item.phone_tracker
             ? <button type="button" className="secondary" disabled={busy || !!item.tracker_revoked_at}
                 onClick={() => void revokeTracker(item)}>Revoke tracker</button>

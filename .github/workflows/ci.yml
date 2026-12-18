@@ -36,6 +36,17 @@ jobs:
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/phone_identity_legacy.sql
           docker compose cp tests/integration/phone_identity.py simulator:/tmp/phone_identity.py
           docker compose exec -T -e FLEET_TEST_URL=http://backend:8080 -e FLEET_TEST_CROSS_ORG=1 -e FLEET_TEST_LEGACY_TRACKER=1 simulator python /tmp/phone_identity.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify HTTP and live session revocation
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
+        run: |
+          # Run the API regression on the disposable service without consuming the proxy's login quota.
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" node tests/integration/session_revocation.mjs
       - run: python3 tests/integration/phone_gps.py
         env:
           FLEET_TEST_CROSS_ORG: '1'

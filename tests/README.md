@@ -105,3 +105,17 @@ Si PostgreSQL no publica un puerto en Compose, ejecutá la tercera suite con el 
 
 `npm run test:phone` comprueba que la clave estable conserva la cola tras un cambio de correo, que las cuentas y organizaciones mantienen colas separadas y que los registros antiguos permanecen intactos sin enviarse.
 En una pila de prueba descartable, ejecutá `python3 tests/integration/phone_identity.py`. Verifica registro y vínculo estable después de un cambio de correo, nueva cuenta aislada, confirmación idempotente y revocación sin pérdida de historial. Cargá `tests/integration/trip_organizations.sql` y definí `FLEET_TEST_CROSS_ORG=1` para incluir el control de otro administrador. Cargá también `tests/integration/phone_identity_legacy.sql` y activá `FLEET_TEST_LEGACY_TRACKER=1` para comprobar una adopción verificada del ID histórico. No ejecutar contra producción.
+
+### Revocación de sesiones (V21)
+
+En un entorno descartable con Node 22+, corré:
+
+```sh
+FLEET_TEST_URL=http://localhost:3000 node tests/integration/session_revocation.mjs
+```
+
+La prueba crea usuarios sintéticos. Con `tests/integration/trip_organizations.sql`
+cargado, activá además `FLEET_TEST_CROSS_ORG=1`. Comprueba revocación manual,
+desactivación y reactivación, cambio de contraseña, HTTP 401, cierre del WebSocket
+con código 1008 y un nuevo inicio de sesión válido. El test `npm run test:phone`
+verifica que la cola sobreviva al 401 y solo se recupere con la misma cuenta.

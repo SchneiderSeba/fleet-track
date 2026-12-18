@@ -133,3 +133,11 @@ Verificado con PostgreSQL/PostGIS y Spring Boot usando telemetría sintética,
 incluidos duplicados, pérdida y recuperación, GPS desactualizado, acceso entre
 organizaciones y configuración. TypeScript/Vite y recorridos de escritorio y
 móvil en Chromium cubren la interacción. No se probaron dispositivos físicos.
+
+### Seguridad del MVP: V21
+
+La revocación de sesiones se verifica con Spring Boot, PostgreSQL y un WebSocket
+real: HTTP devuelve 401 al token anterior y el canal en vivo lo cierra en la
+siguiente validación. La prueba web conserva la cola del GPS tras reautenticar
+con la misma cuenta. Queda por medir el intervalo sin posiciones nuevas en un
+teléfono físico.

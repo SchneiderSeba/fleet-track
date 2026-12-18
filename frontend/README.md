@@ -124,3 +124,13 @@ El panel **Inventory** del administrador tiene tres pestañas: **Stock** para ca
 
 Tras actualizar, reabrí `/driver` con Internet y volvé a iniciar sesión si la sesión es anterior al cambio. La cola nueva se conserva por organización y cuenta, también cuando se modifica el correo, y solo elimina lecturas confirmadas por el servidor. Un correo reutilizado no abre la cola de la cuenta anterior.
 Las colas antiguas con clave de correo quedan intactas en IndexedDB o en el almacenamiento anterior y no se muestran ni se reenvían con la cuenta nueva: no guardaban prueba del titular de cada lectura. No borres datos del navegador si necesitás revisarlas. Antes de actualizar un entorno con datos reales, sincronizá las colas antiguas que aún tengan un titular conocido y verificá la confirmación. Si una inscripción se revoca, la vista pausa la captura cuando se entera, conserva la cola y sigue permitiendo cerrar una jornada existente.
+
+### Sesión terminada o revocada
+
+En **Administration → Users**, **Revoke sessions** pide confirmación y cierra las
+sesiones de esa cuenta en todos sus dispositivos. No cambia la contraseña ni el
+GPS asignado. El panel vuelve al inicio de sesión cuando el canal en vivo o HTTP
+rechazan la sesión. En **Driver GPS**, **Sign in again** conserva la cola local;
+entrar con la misma cuenta permite sincronizar las lecturas pendientes. Después
+de entrar, retomá manualmente **Start sharing** para capturar lecturas nuevas.
+Otra cuenta en el mismo teléfono no puede abrir esa cola.

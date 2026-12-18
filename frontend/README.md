@@ -151,3 +151,5 @@ En Trip efficiency y Trip progress, **Planned visits** muestra cuántas visitas 
 En **Work hours**, el administrador puede corregir horas, marcar una jornada cerrada como revisada y registrar un pago efectuado fuera de FleetTrack. El conductor ve sus horas declaradas y los estados de revisión y pago; también se muestran alertas de permiso GPS denegado, cierre tardío y duración atípica. La alerta de permiso se conserva en el móvil si no hay Internet y se envía al recuperar conexión o sincronizar el cierre. Los costes de **Trip efficiency** muestran el tiempo imputado al viaje, no el total remunerable.
 
 En **Route history**, el tiempo en movimiento, detenido, en transición o sin velocidad medida se distingue del tiempo sin ruta GPS. Una velocidad ausente no marca al vehículo como detenido.
+
+**Navegación en Work hours.** Se muestran 25 jornadas por página. El resumen más reciente se actualiza cada 15 segundos; las páginas anteriores no se sondean periódicamente. Abre **Signal interruptions and corrections** para consultar esos detalles. Solo se refrescan automáticamente mientras están abiertos y la jornada continúa activa.

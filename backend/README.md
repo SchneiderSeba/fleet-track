@@ -189,3 +189,7 @@ En eficiencia, el coste imputado al viaje sigue usando el solapamiento de jornad
 ### Velocidad y clasificación de intervalos
 
 Una velocidad ausente no equivale a una medida de 0 km/h. Driver GPS envía `fleetSpeedMeasured` a Traccar y el consumidor registra el indicador. Historial y eficiencia comparten una clasificación por intervalo: detenido (ambos extremos ≤3 km/h), en movimiento (ambos >3), transición (solo uno >3) o desconocido si falta la velocidad o hay un hueco. Los duplicados no aportan tiempo. Los intervalos de movimiento y transición aportan distancia; una velocidad ausente conserva la posición y no inventa una detención ni un hueco de señal. El coste por km no se calcula con distancia parcial. Un cero histórico de un teléfono sin indicador se trata como desconocido.
+
+### Lectura paginada de jornadas
+
+`GET /api/{admin|phone}/work-hours/page` devuelve `items` y `next` usando una sola consulta de negocio. El límite es 25 por defecto (máximo 100); para seguir, usar `next.startedAt` como `beforeAt` y `next.id` como `beforeId`. El par fecha e identificador conserva el orden incluso si dos jornadas empiezan en el mismo instante. Los detalles de interrupciones y correcciones se requieren por separado en `GET /api/{admin|phone}/work-hours/{id}/details`, con verificación de organización y de propietario para conductores. El endpoint anterior `GET /work-hours` conserva la lista completa de hasta 200 jornadas por compatibilidad y agrupa los detalles en dos consultas adicionales, en lugar de consultar cada jornada.

@@ -72,6 +72,8 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 
 ## 3. Rendimiento y eficiencia
 
+**Jornadas:** paginación y carga de detalles bajo demanda implementadas y verificadas con 205 registros de prueba.
+
 El [objetivo inicial](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/ROADMAP.md#L10) abarca hasta 100 vehículos. Estos son costes deducidos del código. El tiempo real depende del volumen, la red y los planes de consulta.
 
 | Prioridad | Evidencia | Primer cambio y medida |

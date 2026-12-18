@@ -58,6 +58,14 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/telemetry_queue.py
+      - name: Verify paged work hours and isolated shift details
+        env:
+          FLEET_TEST_CROSS_ORG: '1'
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/work_hours_paging.sql
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/work_hours_paging.py
       - run: python3 tests/integration/phone_gps.py
         env:
           FLEET_TEST_CROSS_ORG: '1'

@@ -1,10 +1,13 @@
 package ie.fleettrack;
 
+import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,10 +23,79 @@ class WorkHours {
         if (!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM work_shifts WHERE id=? AND organization_id=? AND user_id=?)",
             Boolean.class,id,jwt.getClaimAsString("org"),uid(jwt)))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
+    record Cursor(String startedAt,UUID id) {}
+    record Page(List<Map<String,Object>> items,Cursor next) {}
+    record Details(List<Map<String,Object>> interruptions,List<Map<String,Object>> corrections) {}
+
     @GetMapping({"/api/phone/work-hours", "/api/admin/work-hours"})
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     List<Map<String,Object>> list(@AuthenticationPrincipal Jwt jwt) {
-        boolean driver="DRIVER".equals(jwt.getClaimAsString("role"));
-        var rows=db.queryForList("""
+        var rows=shifts(jwt,null,null,200);
+        if (rows.isEmpty()) return rows;
+        var details=detailsFor(rows.stream().map(row -> (UUID)row.get("id")).toList());
+        for (var row : rows) {
+            var id=(UUID)row.get("id");
+            row.put("interruptions",details.interruptions().getOrDefault(id,List.of()));
+            row.put("corrections",details.corrections().getOrDefault(id,List.of()));
+        }
+        return rows;
+    }
+
+    @GetMapping({"/api/phone/work-hours/page", "/api/admin/work-hours/page"})
+    Page page(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="25") int limit,
+              @RequestParam(required=false) String beforeAt,@RequestParam(required=false) UUID beforeId) {
+        if (limit < 1 || limit > 100 || (beforeAt == null) != (beforeId == null))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Provide a complete cursor and a limit from 1 to 100.");
+        OffsetDateTime at=null;
+        if (beforeAt != null) {
+            try {
+                at=OffsetDateTime.parse(beforeAt);
+                if (at.getYear() < 1 || at.getYear() > 9999) throw new DateTimeException("Invalid year");
+            } catch (DateTimeException malformed) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid shift cursor.");
+            }
+        }
+        var rows=shifts(jwt,at,beforeId,limit+1);
+        if (rows.size() <= limit) return new Page(rows,null);
+        var page=rows.subList(0,limit);
+        var last=page.getLast();
+        return new Page(page,new Cursor((String)last.get("started_at"),(UUID)last.get("id")));
+    }
+
+    @GetMapping({"/api/phone/work-hours/{id}/details", "/api/admin/work-hours/{id}/details"})
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    Details details(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
+        if (isDriver(jwt)) own(jwt,id);
+        else if (!Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM work_shifts WHERE organization_id=? AND id=?)
+            """,Boolean.class,jwt.getClaimAsString("org"),id))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var details=detailsFor(List.of(id));
+        return new Details(details.interruptions().getOrDefault(id,List.of()),
+            details.corrections().getOrDefault(id,List.of()));
+    }
+
+    private static boolean isDriver(Jwt jwt) {
+        return "DRIVER".equals(jwt.getClaimAsString("role"));
+    }
+
+    private List<Map<String,Object>> shifts(Jwt jwt,OffsetDateTime before,UUID beforeId,int limit) {
+        var args=new ArrayList<Object>();
+        args.add(jwt.getClaimAsString("org"));
+        boolean driver=isDriver(jwt);
+        if (driver) args.add(uid(jwt));
+        if (before != null) {
+            args.add(before);
+            args.add(beforeId);
+        }
+        args.add(limit);
+        // Page first, before looking up the original declaration of each returned shift.
+        return db.queryForList("""
+            WITH page AS MATERIALIZED (
+              SELECT * FROM work_shifts WHERE organization_id=?
+            """ + (driver ? " AND user_id=?" : "")
+                + (before == null ? "" : " AND (started_at,id)<(?,?)") + """
+              ORDER BY started_at DESC,id DESC LIMIT ?
+            )
             SELECT s.id,s.organization_id,s.user_id,s.gps_permission_denied,s.closure_received_at,
               to_char(s.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_at,
               to_char(s.ended_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_at,
@@ -31,34 +103,58 @@ class WorkHours {
               s.reviewed_by,s.paid_at,s.paid_by,s.payment_reference,coalesce(u.name,u.email) AS driver_name,
               coalesce(original.old_start,s.started_at) AS declared_started_at,
               CASE WHEN original.id IS NULL THEN s.ended_at ELSE original.old_end END AS declared_ended_at,
+              original.id IS NOT NULL AS has_corrections,
               extract(epoch FROM (coalesce(s.ended_at,now())-s.started_at))::bigint AS seconds,
               (s.closure_received_at - (CASE WHEN original.id IS NULL THEN s.ended_at ELSE original.old_end END)
                 > interval '15 minutes') IS TRUE AS late_closure,
               (coalesce(CASE WHEN original.id IS NULL THEN s.ended_at ELSE original.old_end END,now())
                 - coalesce(original.old_start,s.started_at) > interval '16 hours') AS unusual_duration
-            FROM work_shifts s JOIN users u ON u.id=s.user_id AND u.organization_id=s.organization_id
+            FROM page s JOIN users u ON u.id=s.user_id AND u.organization_id=s.organization_id
             LEFT JOIN LATERAL (
                 SELECT id,old_start,old_end FROM work_corrections WHERE shift_id=s.id ORDER BY id LIMIT 1
             ) original ON true
-            WHERE s.organization_id=?
-            """ + (driver?" AND s.user_id=?":"") + " ORDER BY s.started_at DESC LIMIT 200",
-            driver?new Object[]{jwt.getClaimAsString("org"),uid(jwt)}:new Object[]{jwt.getClaimAsString("org")});
-        for(var row:rows) {
-            var id=row.get("id");
-            row.put("interruptions",db.queryForList("""
-                WITH marks AS (
-                  SELECT started_at AS stamp FROM work_shifts WHERE id=?
-                  UNION SELECT p.recorded_at FROM work_pulses p JOIN work_shifts s ON s.id=p.shift_id
-                    WHERE s.id=? AND p.recorded_at BETWEEN s.started_at AND coalesce(s.ended_at,now())
-                  UNION SELECT coalesce(ended_at,now()) FROM work_shifts WHERE id=?
-                ), intervals AS (SELECT stamp,lead(stamp) OVER (ORDER BY stamp) AS next FROM marks)
-                SELECT stamp AS last_signal,next AS resumed_at,extract(epoch FROM(next-stamp))::bigint AS seconds
-                FROM intervals WHERE next-stamp > interval '60 seconds'
-                """,id,id,id));
-            row.put("corrections",db.queryForList("SELECT * FROM work_corrections WHERE shift_id=? ORDER BY id",id));
-        }
-        return rows;
+            ORDER BY s.started_at DESC,s.id DESC
+            """,args.toArray());
     }
+
+    private record DetailRows(Map<UUID,List<Map<String,Object>>> interruptions,
+                              Map<UUID,List<Map<String,Object>>> corrections) {}
+
+    private DetailRows detailsFor(List<UUID> ids) {
+        // IDs were authorized in this read transaction. Use one query per detail type, not per shift.
+        String keys="{" + String.join(",",ids.stream().map(UUID::toString).toList()) + "}";
+        var interruptions=db.queryForList("""
+            WITH selected AS MATERIALIZED (
+              SELECT id,started_at,coalesce(ended_at,now()) AS end_at
+              FROM work_shifts WHERE id=ANY (?::uuid[])
+            ), marks AS (
+              SELECT id AS shift_id,started_at AS stamp FROM selected
+              UNION SELECT s.id,p.recorded_at FROM selected s JOIN work_pulses p ON p.shift_id=s.id
+                AND p.recorded_at BETWEEN s.started_at AND s.end_at
+              UNION SELECT id,end_at FROM selected
+            ), intervals AS (
+              SELECT shift_id,stamp,lead(stamp) OVER (PARTITION BY shift_id ORDER BY stamp) AS next FROM marks
+            )
+            SELECT shift_id,stamp AS last_signal,next AS resumed_at,
+              extract(epoch FROM(next-stamp))::bigint AS seconds
+            FROM intervals WHERE next-stamp > interval '60 seconds'
+            ORDER BY shift_id,stamp
+            """,keys);
+        var corrections=db.queryForList("""
+            SELECT * FROM work_corrections WHERE shift_id=ANY (?::uuid[]) ORDER BY shift_id,id
+            """,keys);
+        return new DetailRows(byShift(interruptions,true),byShift(corrections,false));
+    }
+
+    private static Map<UUID,List<Map<String,Object>>> byShift(List<Map<String,Object>> rows,boolean stripShift) {
+        var result=new HashMap<UUID,List<Map<String,Object>>>();
+        for (var row : rows) {
+            var id=(UUID)(stripShift ? row.remove("shift_id") : row.get("shift_id"));
+            result.computeIfAbsent(id,key -> new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+
     record Start(UUID id) {}
     @PostMapping("/api/phone/work-hours/start")
     Map<String,Object> start(@AuthenticationPrincipal Jwt jwt,@RequestBody Start body) {

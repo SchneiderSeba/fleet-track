@@ -6,7 +6,9 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Completado
 
-- Revisión MVP, sección 2, opciones 4 y 5: V24 separa jornadas declaradas, revisadas y con pago registrado, sin ejecutar nómina ni pagos; V25 distingue la velocidad ausente y aplica una clasificación compartida en historial y eficiencia. Verificado en PostgreSQL 17/PostGIS y Redis con datos sintéticos, incluyendo revisión y pago idempotentes, aislamiento entre organizaciones, pérdida de permiso durante un cierre offline y un recorrido con arranque, parada, transición, velocidad ausente y hueco GPS. Compilaciones y pruebas del frontend y backend aprobadas. En rama de revisión; sin cambios en producción para estas dos opciones.
+- Revisión MVP, sección 3, opción 1: Work hours carga 25 jornadas por página y consulta los detalles al abrirlos. Verificado en PostgreSQL 17/PostGIS con 205 jornadas, paginación con fechas idénticas y permisos entre organizaciones. Pruebas JVM verifican una consulta de negocio por página y tres en la API de compatibilidad para 200 jornadas. Compilación de frontend y backend aprobada. Sin desplegar.
+
+- Revisión MVP, sección 2, opciones 4 y 5: V24 separa jornadas declaradas, revisadas y con pago registrado, sin ejecutar nómina ni pagos; V25 distingue la velocidad ausente y aplica una clasificación compartida en historial y eficiencia. Verificado en PostgreSQL 17/PostGIS y Redis con datos sintéticos, incluyendo revisión y pago idempotentes, aislamiento entre organizaciones, pérdida de permiso durante un cierre offline y un recorrido con arranque, parada, transición, velocidad ausente y hueco GPS. Compilaciones y pruebas del frontend y backend aprobadas. Integrado en `main` como `8afb6ae`; Railway aplicó V24 y V25.
 
 - Identidad GPS (punto 1 de la revisión): V20 separa las colas por cuenta y organización, mantiene los dispositivos verificables y permite revocar sin borrar historial. La cola antigua se conserva en cuarentena local. Probado localmente con PostgreSQL 17/PostGIS, Redis y un doble del transporte Traccar. Pendiente el piloto físico y el despliegue de esta rama.
 

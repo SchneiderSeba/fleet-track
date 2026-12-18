@@ -65,33 +65,22 @@ class TripEfficiency {
         tracking.audit(jwt,"save:trip-efficiency:" + id);
     }
 
-    Report report(Plan plan, OffsetDateTime end, List<TripHistory.Point> points,
-                  List<TripHistory.Gap> gaps, int stops, boolean truncated, boolean includeCosts) {
+    Report report(Plan plan, OffsetDateTime end, List<TripHistory.Gap> gaps,
+                  int stops, Double travelled, boolean missingSpeed, boolean truncated, boolean includeCosts) {
         BigDecimal plannedKm = plan.manualKm() == null ? plan.routeKm() : plan.manualKm();
         long plannedSeconds = Duration.between(plan.plannedStart(),plan.plannedArrival()).toSeconds();
         Long actualSeconds = plan.started() == null ? null : Math.max(0,Duration.between(plan.started(),end).toSeconds());
         int progress = plan.arrived() != null ? 100 : actualSeconds == null ? 0
             : Math.min(99, (int) Math.floor(actualSeconds * 100.0 / Math.max(1,plannedSeconds)));
-        double travelled = 0;
-        int measuredLegs = 0;
-        for (int i=1;i<points.size();i++) {
-            var a = points.get(i-1);
-            var b = points.get(i);
-            Duration interval = Duration.between(a.time(),b.time());
-            if (!interval.isPositive() || interval.compareTo(Duration.ofSeconds(TripHistory.GPS_GAP_SECONDS)) > 0
-                || b.signalGap()) continue;
-            measuredLegs++;
-            if (a.speed() > 3 || b.speed() > 3) travelled += distance(a.latitude(),a.longitude(),b.latitude(),b.longitude());
-        }
-        BigDecimal measuredKm = measuredLegs == 0 ? null : km(travelled);
+        BigDecimal measuredKm = travelled == null ? null : km(travelled);
         BigDecimal reconstructedKm = reconstructed(gaps);
-        boolean partial = plan.started() != null && (measuredKm == null || truncated || !gaps.isEmpty());
+        boolean partial = plan.started() != null && (measuredKm == null || missingSpeed || truncated || !gaps.isEmpty());
         var costs = includeCosts ? costs(plan,plannedKm,plannedSeconds,partial || measuredKm == null
             ? null : BigDecimal.valueOf(travelled)) : null;
         BigDecimal displayPlan = plannedKm == null ? null : plannedKm.setScale(3,RoundingMode.HALF_UP);
         return new Report(displayPlan,measuredKm,reconstructedKm,partial,plannedSeconds,actualSeconds,
             plan.visits() == null ? null : plan.visits().planned(),
-            measuredLegs == 0 ? null : stops,plan.visits(),progress,costs);
+            travelled == null ? null : stops,plan.visits(),progress,costs);
     }
 
     private Costs costs(Plan plan,BigDecimal plannedKm,long plannedSeconds,BigDecimal coveredDistance) {

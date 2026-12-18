@@ -145,3 +145,9 @@ del conductor. Si todavía no hay un administrador válido, seguí la
 ### Visitas planificadas y detenciones GPS
 
 En Trip efficiency y Trip progress, **Planned visits** muestra cuántas visitas se confirmaron del total, cuántas se omitieron y cuántas siguen pendientes. **GPS stops** es un indicador independiente y no confirma visitas. Si el viaje no tiene visitas estructuradas, se indica que no hay detalle en vez de mostrar 0 de 0. Al guardar el plan o registrar un resultado, el panel actualiza el historial sin esperar al próximo refresco.
+
+### Revisión de jornadas y movimiento GPS
+
+En **Work hours**, el administrador puede corregir horas, marcar una jornada cerrada como revisada y registrar un pago efectuado fuera de FleetTrack. El conductor ve sus horas declaradas y los estados de revisión y pago; también se muestran alertas de permiso GPS denegado, cierre tardío y duración atípica. La alerta de permiso se conserva en el móvil si no hay Internet y se envía al recuperar conexión o sincronizar el cierre. Los costes de **Trip efficiency** muestran el tiempo imputado al viaje, no el total remunerable.
+
+En **Route history**, el tiempo en movimiento, detenido, en transición o sin velocidad medida se distingue del tiempo sin ruta GPS. Una velocidad ausente no marca al vehículo como detenido.

@@ -32,13 +32,17 @@ export async function syncOutbox(queue: PhoneOutbox,token: string,deviceReady: (
   let closureError: unknown;
   if (head.stop) {
     try {
-      await send(`/phone/work-hours/${head.stop.id}/stop`,token,{endedAt:head.stop.endedAt});
+      await send(`/phone/work-hours/${head.stop.id}/stop`,token,{endedAt:head.stop.endedAt,gpsPermissionDenied:head.stop.gpsPermissionDenied});
       await queue.acknowledge("stop:" + head.stop.id);
     } catch (error) {
       // A server-side validation issue with a closure must not strand GPS readings.
       if (!(error instanceof ApiError) || error.status === 401 || error.status === 403 || error.status >= 500) throw error;
       closureError = error;
     }
+  }
+  if (!head.stop && head.shift && head.pendingPermissionDenied) {
+    await send(`/phone/work-hours/${head.shift}/gps-permission-denied`,token);
+    await queue.acknowledgePermissionDenied(head.shift);
   }
   const batch = sendGps ? await queue.batch() : [];
   let waiting = false;

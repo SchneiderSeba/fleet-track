@@ -9,7 +9,7 @@ import java.time.DateTimeException;
 /** Shared normalization for Traccar callbacks and pre-V23 pending rows. */
 record TelemetryPosition(long sequence, OffsetDateTime recordedAt, double latitude,
                          double longitude, double speedKmh, double heading, Double accuracy,
-                         Double altitude, boolean explicitlyRecovered) {
+                         Double altitude, boolean explicitlyRecovered, Boolean speedMeasured) {
 
     static final class Invalid extends RuntimeException {
         Invalid(String reason) { super(reason); }
@@ -18,7 +18,14 @@ record TelemetryPosition(long sequence, OffsetDateTime recordedAt, double latitu
     static TelemetryPosition read(JsonNode position) {
         if (!position.path("valid").asBoolean()) throw new Invalid("INVALID_FIX");
         JsonNode attributes = position.path("attributes");
-        double speedKmh = number(position.path("speed"), "INVALID_SPEED") * 1.852;
+        JsonNode speed = position.path("speed");
+        Boolean speedMeasured = switch (attributes.path("fleetSpeedMeasured").asText()) {
+            case "0", "0.0", "false" -> false;
+            case "1", "1.0", "true" -> true;
+            default -> null;
+        };
+        if (speed.isMissingNode() || speed.isNull()) speedMeasured = false;
+        double speedKmh = Boolean.FALSE.equals(speedMeasured) ? 0 : number(speed, "INVALID_SPEED") * 1.852;
         if (!Double.isFinite(speedKmh) || speedKmh < 0) throw new Invalid("INVALID_SPEED");
         String recovered = attributes.path("fleetRecovered").asText();
         return new TelemetryPosition(sequence(attributes.path("fleetSequence")), timestamp(position.path("fixTime").asText()),
@@ -27,7 +34,12 @@ record TelemetryPosition(long sequence, OffsetDateTime recordedAt, double latitu
             speedKmh, bounded(position.path("course"), "INVALID_HEADING", 0, 360),
             optional(position.path("accuracy"), "INVALID_ACCURACY", 0),
             optional(position.path("altitude"), "INVALID_ALTITUDE", -Double.MAX_VALUE),
-            recovered.equals("1") || recovered.equals("1.0") || recovered.equals("true"));
+            recovered.equals("1") || recovered.equals("1.0") || recovered.equals("true"),speedMeasured);
+    }
+
+    boolean hasMeasuredSpeed(String deviceId) {
+        // Old phone payloads used zero when the browser returned no speed.
+        return speedMeasured != null ? speedMeasured : speedKmh != 0 || !deviceId.startsWith("phone-");
     }
 
     static OffsetDateTime timestamp(String text) {

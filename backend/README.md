@@ -179,3 +179,13 @@ simulador usa `/internal/acks` para posiciones persistidas y
 ### Visitas en la eficiencia del viaje
 
 El historial de administrador y conductor incluye `efficiency.visits`: `planned`, `visited` (confirmadas), `skipped` y `pending`. Los cuatro valores salen de las filas de `trip_stops` del viaje autorizado, no de las notas ni del GPS. Sin filas estructuradas, `visits` y el campo de compatibilidad `plannedStops` devuelven `null`; el esquema no permite distinguir los viajes antiguos sin detalle de los viajes con un plan de visitas vacío. `observedStops` sigue representando solo detenciones detectadas por GPS y es `null` si no hay intervalos utilizables.
+
+### Jornadas declaradas, revisadas y pagadas
+
+FleetTrack conserva el horario declarado en el historial incluso cuando un administrador corrige una jornada. Una jornada cerrada requiere una acción explícita en `POST /api/admin/work-hours/{id}/review` antes de registrar un pago ya realizado con `POST /api/admin/work-hours/{id}/payment`. Revisar no autoriza ni inicia pagos. El registro conserva fecha, actor y referencia; la misma referencia puede reenviarse sin crear otro pago. Corregir invalida una revisión anterior y las jornadas con pago registrado no se editan desde esta pantalla. No se revisan jornadas abiertas, futuras o solapadas. El panel señala permiso GPS denegado, cierres recibidos más de 15 minutos tarde y jornadas declaradas de más de 16 horas sin descontarlas automáticamente.
+
+En eficiencia, el coste imputado al viaje sigue usando el solapamiento de jornadas cerradas, no horas de nómina. La preparación y la espera fuera del viaje no se imputan a ese coste, pero se mantienen en el total de la jornada.
+
+### Velocidad y clasificación de intervalos
+
+Una velocidad ausente no equivale a una medida de 0 km/h. Driver GPS envía `fleetSpeedMeasured` a Traccar y el consumidor registra el indicador. Historial y eficiencia comparten una clasificación por intervalo: detenido (ambos extremos ≤3 km/h), en movimiento (ambos >3), transición (solo uno >3) o desconocido si falta la velocidad o hay un hueco. Los duplicados no aportan tiempo. Los intervalos de movimiento y transición aportan distancia; una velocidad ausente conserva la posición y no inventa una detención ni un hueco de señal. El coste por km no se calcula con distancia parcial. Un cero histórico de un teléfono sin indicador se trata como desconocido.

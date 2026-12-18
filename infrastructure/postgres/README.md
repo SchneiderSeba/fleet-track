@@ -69,3 +69,5 @@ normalizado, contador de intentos, hora del próximo intento, motivo y cuarenten
 No borra ni modifica posiciones existentes. Los eventos antiguos pendientes
 se normalizan al procesar; solo los pendientes elegibles entran en el índice de
 reintento. Los rechazados se conservan para diagnóstico y no se marcan procesados.
+
+V24 añade a `work_shifts` la recepción del cierre, el indicador de permiso GPS y los metadatos de revisión y pago. Las jornadas existentes quedan sin revisar ni marcar como pagadas; las correcciones anteriores siguen conservando los horarios declarados. V25 añade el indicador nullable `gps_positions.speed_measured` sin reescribir los datos del GPS.

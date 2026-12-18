@@ -93,6 +93,11 @@ until(lambda: sql("SELECT count(*) FROM telemetry_inbox WHERE event_id='queue-le
       "legacy pending event quarantined")
 assert request("/internal/acks", {"deviceId": a, "eventIds": ["queue-legacy", "queue-ingress", "queue-good-a"]}) == ["queue-good-a"]
 assert sql("SELECT sequence FROM gps_positions WHERE event_id='queue-good-a';") == "11"
+submit(a,"queue-no-speed",speed=0,attributes={"fleetEventId":"queue-no-speed","fleetSpeedMeasured":0.0})
+submit(a,"queue-zero-speed",speed=0,attributes={"fleetEventId":"queue-zero-speed","fleetSpeedMeasured":1.0})
+until(lambda: count("queue-no-speed") == count("queue-zero-speed") == 1, "speed source stored for both fixes")
+assert sql("SELECT speed_measured FROM gps_positions WHERE event_id='queue-no-speed';") == "f"
+assert sql("SELECT speed_measured FROM gps_positions WHERE event_id='queue-zero-speed';") == "t"
 assert count("queue-ingress") == count("queue-legacy") == 0
 assert set(request("/internal/rejections", {"deviceId": a, "eventIds": ["queue-legacy", "queue-ingress", "queue-good-a"]})) == {"queue-legacy", "queue-ingress"}
 assert request("/internal/rejections", {"deviceId": b, "eventIds": ["queue-ingress"]}) == []

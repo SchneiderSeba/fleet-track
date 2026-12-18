@@ -64,3 +64,27 @@ INSERT INTO trip_stops(trip_id,ordinal,name,latitude,longitude,outcome,resolved_
     ('b85aaf1b-05a6-4675-8737-2e93e00bcd01',3,'Visit three',53.35,-6.26,'SKIPPED','2025-01-15 10:01:00+00','Closed'),
     ('b85aaf1b-05a6-4675-8737-2e93e00bcd03',1,'Future visit',53.35,-6.26,NULL,NULL,NULL)
 ON CONFLICT DO NOTHING;
+
+-- Real GPS zero and unmeasured speed must not share the same interpretation.
+INSERT INTO trips(id,organization_id,vehicle_id,driver_user_id,gps_device_id,origin,destination,stops,instructions,
+    planned_start,planned_arrival,started_at,arrived_at)
+SELECT 'b85aaf1b-05a6-4675-8737-2e93e00bcd05','demo','efficiency-fixture',id,'efficiency-fixture',
+    'Motion origin','Motion destination','[]','','2025-01-18 10:00:00+00','2025-01-18 11:00:00+00',
+    '2025-01-18 10:00:00+00','2025-01-18 10:01:45+00'
+FROM users WHERE organization_id='demo' AND email='driver@fleettrack.local'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,point,speed_kmh,heading,provenance,speed_measured)
+SELECT 'efficiency-fixture','motion:'||fix.second,fix.second,t.started_at+make_interval(secs=>fix.second),
+    ST_SetSRID(ST_MakePoint(fix.lon,53.35),4326),fix.speed,0,'CONFIRMED',fix.measured
+FROM trips t CROSS JOIN (VALUES
+    (0,-6.260,0,true),(10,-6.2598,20,true),(20,-6.2596,20,true),(30,-6.2594,0,false),
+    (40,-6.2592,0,true),(50,-6.2592,0,true),(65,-6.2588,20,true),(105,-6.2578,20,true)
+) fix(second,lon,speed,measured)
+WHERE t.id='b85aaf1b-05a6-4675-8737-2e93e00bcd05'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO work_shifts(id,organization_id,user_id,started_at,ended_at,closure_received_at)
+SELECT 'b85aaf1b-05a6-4675-8737-2e93e00bce10','demo',id,'2025-01-19 07:00:00+00',
+    '2025-01-20 01:00:00+00','2025-01-20 01:20:00+00'
+FROM users WHERE organization_id='demo' AND email='driver@fleettrack.local' ON CONFLICT DO NOTHING;

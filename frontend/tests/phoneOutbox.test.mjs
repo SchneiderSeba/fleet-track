@@ -191,3 +191,32 @@ test("revoked session cannot drain GPS; same account resumes after reauthenticat
   assert.equal((await q.snapshot()).pendingPositions,0);
   db.close();
 });
+
+test("GPS permission warning survives reload and offline shift closure",async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {globalThis.fetch=original;});
+  let db = await openPhoneDatabase();
+  let q = new PhoneOutbox(db,owner("91"));
+  await q.initialize();
+  await q.markStarted(await q.startId(),"shift-permission",false);
+  await q.recordPermissionDenied();
+  db.close();
+
+  db = await openPhoneDatabase();
+  q = new PhoneOutbox(db,owner("91"));
+  await q.initialize();
+  assert.equal((await q.snapshot()).pendingPermissionDenied,true);
+  globalThis.fetch = async () => { throw new TypeError("offline"); };
+  await assert.rejects(syncOutbox(q,"token",async () => "browser"));
+  assert.equal((await q.snapshot()).pendingPermissionDenied,true);
+  await q.enqueueStop(now);
+  globalThis.fetch = async (path,options) => {
+    assert.match(path,/\/shift-permission\/stop$/);
+    assert.deepEqual(JSON.parse(options.body),{endedAt:now,gpsPermissionDenied:true});
+    return new Response(null,{status:204});
+  };
+  await syncOutbox(q,"token",async () => "browser");
+  assert.equal((await q.snapshot()).pendingPermissionDenied,undefined);
+  assert.equal((await q.snapshot()).shift,undefined);
+  db.close();
+});

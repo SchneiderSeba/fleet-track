@@ -4,7 +4,7 @@ export type GpsFix = {
 };
 export type Position = GpsFix & {eventId: string; sequence: number};
 export type Signal = {eventId: string; recordedAt: string; status: "LOST" | "VALID"};
-export type ShiftStop = {id: string; endedAt: string};
+export type ShiftStop = {id: string; endedAt: string; gpsPermissionDenied?: true};
 
 type Payload =
   | {kind: "position"; data: Position}
@@ -12,10 +12,10 @@ type Payload =
   | {kind: "stop"; data: ShiftStop};
 export type Entry = Payload & {account: string; id: string; order: number; rejected?: 1};
 type State = {account: string; browser: string; order: number; confirmed: number; gpsLost?: boolean;
-  startRequest?: string; shift?: string; stop?: ShiftStop; lastCaptureAt?: string; lastLossAt?: string};
+  startRequest?: string; shift?: string; stop?: ShiftStop; pendingPermissionDenied?: true; lastCaptureAt?: string; lastLossAt?: string};
 export type PhoneAccount = Readonly<{organizationId: string; accountId: string}>;
 export type Snapshot = {browser: string; confirmed: number; pendingPositions: number; pendingSignals: number;
-  rejected: number; shift?: string; startRequest?: string; stop?: ShiftStop};
+  rejected: number; shift?: string; startRequest?: string; stop?: ShiftStop; pendingPermissionDenied?: true};
 
 const LIMIT = 10_000;
 const accountKey = ({organizationId,accountId}: PhoneAccount) => {
@@ -102,7 +102,7 @@ export class PhoneOutbox {
         request(queue.index("rejected").count([this.account,1]))
       ]);
       return {browser:state.browser,confirmed:state.confirmed,pendingPositions,pendingSignals,rejected,
-        shift:state.shift,startRequest:state.startRequest,stop:state.stop};
+        shift:state.shift,startRequest:state.startRequest,stop:state.stop,pendingPermissionDenied:state.pendingPermissionDenied};
     });
   }
 
@@ -123,6 +123,7 @@ export class PhoneOutbox {
       // A stale response must not reopen an already closed, or different, local shift.
       if ((state.startRequest ?? state.shift) !== requestId || state.stop) return false;
       state.startRequest = undefined;
+      if (state.shift !== id || ended) state.pendingPermissionDenied = undefined;
       state.shift = ended ? undefined : id;
       accounts.put(state);
       return !ended;
@@ -164,11 +165,30 @@ export class PhoneOutbox {
     });
   }
 
+  async recordPermissionDenied() {
+    return this.tx("readwrite",async accounts => {
+      const state = await this.state(accounts);
+      if (!state.shift || state.stop) return;
+      state.pendingPermissionDenied = true;
+      accounts.put(state);
+    });
+  }
+
+  async acknowledgePermissionDenied(shift: string) {
+    return this.tx("readwrite",async accounts => {
+      const state = await this.state(accounts);
+      if (state.shift !== shift || state.stop) return;
+      state.pendingPermissionDenied = undefined;
+      accounts.put(state);
+    });
+  }
+
   async enqueueStop(endedAt: string) {
     return this.tx("readwrite",async (accounts,queue) => {
       const state = await this.state(accounts);
       if (!state.shift || state.stop) return state.stop;
-      state.stop = {id:state.shift,endedAt};
+      state.stop = {id:state.shift,endedAt,
+        ...(state.pendingPermissionDenied ? {gpsPermissionDenied: true} : {})};
       this.add(state,queue,{kind:"stop",data:state.stop},"stop:" + state.shift);
       accounts.put(state);
       return state.stop;
@@ -204,6 +224,7 @@ export class PhoneOutbox {
       if (entry.kind === "stop" && state.stop?.id === entry.data.id) {
         state.stop = undefined;
         state.shift = undefined;
+        state.pendingPermissionDenied = undefined;
         state.gpsLost = undefined;
         state.lastCaptureAt = undefined;
         state.lastLossAt = undefined;

@@ -7,6 +7,7 @@ COMPLETE = "b85aaf1b-05a6-4675-8737-2e93e00bcd01"
 PARTIAL = "b85aaf1b-05a6-4675-8737-2e93e00bcd02"
 SCHEDULED = "b85aaf1b-05a6-4675-8737-2e93e00bcd03"
 ACTIVE = "b85aaf1b-05a6-4675-8737-2e93e00bcd04"
+MOTION = "b85aaf1b-05a6-4675-8737-2e93e00bcd05"
 UNKNOWN = "7467a74f-1169-4906-a2a5-9a361bf9da1f"
 
 
@@ -71,6 +72,14 @@ def test_trip_efficiency():
     assert 32 <= active["scheduleProgressPercent"] < 100 and active["actualSeconds"] >= 1200
     assert active["visits"] is None and active["plannedStops"] is None
     assert active["measuredKm"] is None and "costs" not in active
+    motion_history = api(f"/admin/trips/{MOTION}/history",token=admin)
+    assert motion_history["motion"] == {"movingSeconds":10,"stoppedSeconds":10,
+        "transitionSeconds":25,"unknownSpeedSeconds":20}, motion_history["motion"]
+    assert motion_history["movingSeconds"] == 10 and motion_history["unknownSeconds"] == 40
+    assert motion_history["points"][3]["speed"] is None and motion_history["points"][4]["speed"] == 0
+    assert motion_history["efficiency"]["distancePartial"] and motion_history["efficiency"]["measuredKm"] > 0
+    assert motion_history["efficiency"]["observedStops"] == 0
+    assert any(row["late_closure"] and row["unusual_duration"] for row in api("/phone/work-hours",token=driver))
     path = f"/admin/trips/{COMPLETE}/efficiency"
     expect_status(403, path, amounts, driver, method="PUT")
     expect_status(400, path, {"recordedTollsEur": -1}, admin, method="PUT")

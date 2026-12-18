@@ -168,6 +168,7 @@ class PhoneGps {
                     Map.entry("lat",sample.latitude()),Map.entry("lon",sample.longitude()),Map.entry("valid",1),
                     Map.entry("fleetEventId",event),Map.entry("fleetSequence",sample.sequence()),
                     Map.entry("accuracy",sample.accuracy()),Map.entry("speed",sample.speed() == null ? 0 : sample.speed()*1.943844),
+                    Map.entry("fleetSpeedMeasured",sample.speed() == null ? 0 : 1),
                     Map.entry("bearing",sample.heading() == null ? 0 : sample.heading())
                 ).forEach((key,value) -> form.add(key,value.toString()));
                 if (sample.altitude() != null) form.add("altitude",sample.altitude().toString());

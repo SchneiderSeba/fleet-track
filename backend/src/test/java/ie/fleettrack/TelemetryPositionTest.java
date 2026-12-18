@@ -42,4 +42,18 @@ class TelemetryPositionTest {
                 () -> TelemetryPosition.read(input)).getMessage());
         }
     }
+    @Test void distinguishesMeasuredZeroMissingAndLegacyPhoneSpeed() throws Exception {
+        var input = fix().put("speed",0);
+        var legacy = TelemetryPosition.read(input);
+        assertFalse(legacy.hasMeasuredSpeed("phone-legacy"));
+        assertTrue(legacy.hasMeasuredSpeed("sim-001"));
+        var attributes = (ObjectNode) input.get("attributes");
+        attributes.put("fleetSpeedMeasured",1.0);
+        assertTrue(TelemetryPosition.read(input).hasMeasuredSpeed("phone-current"));
+        attributes.put("fleetSpeedMeasured",0);
+        assertFalse(TelemetryPosition.read(input).hasMeasuredSpeed("phone-current"));
+        input.remove("speed");
+        attributes.remove("fleetSpeedMeasured");
+        assertFalse(TelemetryPosition.read(input).hasMeasuredSpeed("tracker"));
+    }
 }

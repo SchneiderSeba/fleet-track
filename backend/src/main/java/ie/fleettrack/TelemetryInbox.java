@@ -139,11 +139,11 @@ class TelemetryInbox {
             ? "RECOVERED" : "CONFIRMED";
         db.update("""
             INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,received_at,point,
-                speed_kmh,heading,accuracy_meters,altitude_meters,provenance)
-            VALUES (?,?,?,?,?,ST_SetSRID(ST_MakePoint(?,?),4326),?,?,?,?,?)
+                speed_kmh,heading,accuracy_meters,altitude_meters,provenance,speed_measured)
+            VALUES (?,?,?,?,?,ST_SetSRID(ST_MakePoint(?,?),4326),?,?,?,?,?,?)
             ON CONFLICT DO NOTHING
             """, key.device(),key.event(),fix.sequence(),fix.recordedAt(),pending.deliveredAt(),fix.longitude(),fix.latitude(),
-            fix.speedKmh(),fix.heading(),fix.accuracy(),fix.altitude(),provenance);
+            fix.speedKmh(),fix.heading(),fix.accuracy(),fix.altitude(),provenance,fix.hasMeasuredSpeed(key.device()));
         db.update("""
             UPDATE telemetry_inbox SET processed_at=clock_timestamp(),attempts=attempts+1,
                 last_attempt_at=clock_timestamp(),failure_reason=NULL WHERE device_id=? AND event_id=?

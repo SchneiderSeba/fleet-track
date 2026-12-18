@@ -140,3 +140,7 @@ para la misma base, o `FLEET_TEST_COMPOSE=1` para usar el servicio de Compose.
 En Compose, `FLEET_TEST_RESTART=1` añade un reinicio del backend al escenario.
 Comprueba cuarentena sin confirmación, progreso de dos flotas, reintento de un
 fallo transitorio, diagnóstico persistente y sin acceso cruzado, y deduplicación.
+
+### Jornadas revisadas y velocidad GPS
+
+Sobre una base local desechable y el backend en modo demo, `work_hours.py` verifica revisión y registro de pagos ya realizados, cambios que invalidan revisiones, repetición idempotente, permiso GPS y aislamiento entre organizaciones. `trip_efficiency.py` cubre movimiento, detención, transición, velocidad desconocida y hueco GPS en el mismo recorrido sintético. `telemetry_queue.py` también verifica cómo se guardan cero medido y velocidad ausente, y `npm run test:phone` prueba que una denegación de GPS persista durante un cierre offline.

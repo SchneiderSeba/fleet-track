@@ -6,6 +6,8 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Completado
 
+- Revisión MVP, sección 2, opciones 4 y 5: V24 separa jornadas declaradas, revisadas y con pago registrado, sin ejecutar nómina ni pagos; V25 distingue la velocidad ausente y aplica una clasificación compartida en historial y eficiencia. Verificado en PostgreSQL 17/PostGIS y Redis con datos sintéticos, incluyendo revisión y pago idempotentes, aislamiento entre organizaciones, pérdida de permiso durante un cierre offline y un recorrido con arranque, parada, transición, velocidad ausente y hueco GPS. Compilaciones y pruebas del frontend y backend aprobadas. En rama de revisión; sin cambios en producción para estas dos opciones.
+
 - Identidad GPS (punto 1 de la revisión): V20 separa las colas por cuenta y organización, mantiene los dispositivos verificables y permite revocar sin borrar historial. La cola antigua se conserva en cuarentena local. Probado localmente con PostgreSQL 17/PostGIS, Redis y un doble del transporte Traccar. Pendiente el piloto físico y el despliegue de esta rama.
 
 - Puntos 17–19 implementados en la rama `feat/inventory-equipment-purchasing`: inventario por depósito/vehículo, equipos serializados, proveedores, entregas parciales, alertas y coste de consumo. Las V17–V19 se aplicaron en PostgreSQL 17/PostGIS y las pruebas HTTP cubrieron saldos, concurrencia, aislamiento, evidencia privada y recepción idempotente. Producción sin cambios.
@@ -36,7 +38,7 @@ Estado · Implementación inicial y pruebas de integración
 
 ## Eficiencia y costes (punto 5)
 
-- Revisión MVP, sección 2 (visitas): el historial cuenta las visitas confirmadas, omitidas y pendientes desde `trip_stops` sin mezclarlas con las detenciones GPS. Prueba local con PostgreSQL 17/PostGIS y Redis: dos confirmadas de tres, una detención GPS, viaje con visita pendiente sin telemetría y viaje antiguo sin detalle; también se verificó el aislamiento entre organizaciones. Pruebas de renderizado y compilación del frontend aprobadas. En rama de revisión, sin desplegar.
+- Revisión MVP, sección 2 (visitas): el historial cuenta las visitas confirmadas, omitidas y pendientes desde `trip_stops` sin mezclarlas con las detenciones GPS. Prueba local con PostgreSQL 17/PostGIS y Redis: dos confirmadas de tres, una detención GPS, viaje con visita pendiente sin telemetría y viaje antiguo sin detalle; también se verificó el aislamiento entre organizaciones. Pruebas de renderizado y compilación del frontend aprobadas. Integrado en `main` como `bfa3c17` y verificado en Railway.
 - V9 añade el plan de distancia y los importes de combustible, peajes y tarifa horaria estimados y registrados. El panel del conductor muestra avance temporal sin datos de costes.
 - Se conservaron por separado la distancia medida y estimada. Los vacíos de GPS no inflan el recorrido, y el coste registrado por kilómetro no se muestra con cobertura parcial.
 - Verificado localmente: compilación de frontend y backend, V9 sobre PostgreSQL/PostGIS, integración de eficiencia con datos sintéticos, aislamiento entre organizaciones y regresiones de fichas de empleo y jornadas. Esto no sustituye la validación con GPS físico.

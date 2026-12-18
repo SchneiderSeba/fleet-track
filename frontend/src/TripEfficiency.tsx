@@ -41,7 +41,7 @@ const costFields: [keyof CostsInput,string][] = [
 ];
 const costRows: [string,keyof Cost,(value: number | null) => string][] = [
   ["Fuel","fuelEur",currency],["Tolls","tollsEur",currency],["Hourly rate","hourlyEur",currency],
-  ["Work time","workSeconds",duration],["Labour","labourEur",currency],["Trip total","totalEur",currency],
+  ["Work time attributed to trip","workSeconds",duration],["Labour","labourEur",currency],["Trip total","totalEur",currency],
   ["Cost per km","perKmEur",currency],
 ];
 
@@ -72,7 +72,7 @@ function TripCosts({ id, token, costs }: {id: string; token: string; costs: NonN
           <td>{format(costs.estimated[field])}</td><td>{format(costs.recorded[field])}</td></tr>)}</tbody>
       </table>
     </div>
-    <p>Estimated work uses the schedule. Recorded work uses closed shifts overlapping this trip. A total needs fuel, tolls and labour; enter 0 when an item costs nothing. Recorded cost per km stays unavailable if GPS coverage is incomplete.</p>
+    <p>Estimated work uses the schedule. The recorded trip cost only uses closed shift time overlapping this trip, whether or not reviewed. It is not a payroll total. Preparation and waiting outside this trip remain in Work hours. A total needs fuel, tolls and labour; enter 0 when an item costs nothing. Recorded cost per km stays unavailable if GPS coverage is incomplete.</p>
     {editing && <form className="settings" onSubmit={save}>
       <label>Planned distance override (km)
         <input type="number" name="plannedKm" min="0" max="999999.999" step="0.001" defaultValue={costs.inputs.plannedKm ?? ""}/>
@@ -108,7 +108,7 @@ export function TripEfficiencyPanel({ id, token, stats, driver }: {id: string;to
       </tbody>
     </table></div>
     {stats.reconstructedKm !== null && <p>Estimated distance in GPS gaps: {kilometres(stats.reconstructedKm)}. Not included above.</p>}
-    {stats.distancePartial && <p>GPS gaps or limited readings leave part of this trip unmeasured.</p>}
+    {stats.distancePartial && <p>GPS gaps or unmeasured speed leave part of this trip unmeasured.</p>}
     {visits ? <p>{visits.skipped} skipped · {visits.pending} pending</p>
       : <p>No structured visit details are recorded for this trip.</p>}
     {stats.observedStops !== null && <p>GPS stops do not confirm planned visits.</p>}

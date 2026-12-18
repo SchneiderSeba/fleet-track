@@ -124,11 +124,11 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
           nextPulse = Date.now() + 10_000;
           await registerPhone(true);
         }
-        if (before.stop || (!revoked.current && (before.pendingPositions || before.pendingSignals))) {
+        if (before.stop || before.pendingPermissionDenied || (!revoked.current && (before.pendingPositions || before.pendingSignals))) {
           const result = await syncOutbox(current,token,registerPhone,!revoked.current);
           if (disposed) return;
           const after = await refresh();
-          if (before.stop && !after?.stop) void query.invalidateQueries({queryKey:["work-hours",false]});
+          if ((before.stop && !after?.stop) || (before.pendingPermissionDenied && !after?.pendingPermissionDenied)) void query.invalidateQueries({queryKey:["work-hours",false]});
           if (!revoked.current) setSyncIssue(result.closureError ? "Shift closure is still saved here. Verify this phone’s date and time or ask an administrator."
             : result.waiting ? "Waiting for the server to confirm the saved readings." : "");
           // Unconfirmed positions are retried; they are never removed on a 200 without committed=true.
@@ -272,6 +272,9 @@ export function Phone({ token, organizationId, accountId, email, signOut }:
         if (failure.code === failure.PERMISSION_DENIED) {
           clearWatch(); setActive(false); setGps("Location permission denied");
           setMessage("Allow location access to resume, or end the shift.");
+          void current.recordPermissionDenied().then(refresh).then(() => kick.current()).catch(error => {
+            if (mounted.current) setMessage("Could not save the permission warning: " + errorText(error));
+          });
         } else {
           setGps("No GPS signal");
           void current.recordLoss(new Date().toISOString()).then(refresh).catch(error => {

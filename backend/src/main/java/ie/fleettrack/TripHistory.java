@@ -36,7 +36,7 @@ class TripHistory {
     }
 
     record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan, TripEfficiency.Plan comparison) {}
-    record Point(double latitude, double longitude, OffsetDateTime time, double speed,
+    record Point(double latitude, double longitude, OffsetDateTime time, Double speed,
                  String provenance, boolean offRoute, boolean signalGap,
                  boolean simulated, String simulationTrace) {}
     record Stop(OffsetDateTime start, OffsetDateTime end, long seconds) {}
@@ -44,9 +44,10 @@ class TripHistory {
     record ReplayAttempt(long id, OffsetDateTime start, OffsetDateTime end, String status,
                          JsonNode positions, String reason, Double qualityScore) {}
     record Interval(OffsetDateTime start, OffsetDateTime end) {}
+    record Motion(long movingSeconds,long stoppedSeconds,long transitionSeconds,long unknownSpeedSeconds) {}
     record History(List<Point> points, List<Gap> gaps, List<Stop> stops, JsonNode plannedRoute,
                    String vehicleProfile, long elapsedSeconds, long movingSeconds, long unknownSeconds,
-                   boolean truncated, TripEfficiency.Report efficiency, List<ReplayAttempt> replacedEstimates) {}
+                   boolean truncated, Motion motion, TripEfficiency.Report efficiency, List<ReplayAttempt> replacedEstimates) {}
 
     @GetMapping("/api/admin/trips/{id}/history")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -90,7 +91,7 @@ class TripHistory {
         if (trips.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Window trip = trips.getFirst();
         if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false,
-            efficiency.report(trip.comparison(),null,List.of(),List.of(),0,false,driver == null), List.of());
+            new Motion(0,0,0,0),efficiency.report(trip.comparison(),null,List.of(),0,null,false,false,driver == null), List.of());
         OffsetDateTime end = trip.arrival() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.arrival();
         var points = db.query("""
             WITH fixes AS (
@@ -99,7 +100,9 @@ class TripHistory {
                 WHERE p.device_id=? AND p.recorded_at BETWEEN ? AND ?
                 ORDER BY p.recorded_at,p.sequence,p.event_id LIMIT ?
             )
-            SELECT ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.recorded_at,p.speed_kmh,p.provenance,
+            SELECT ST_Y(p.point) AS latitude,ST_X(p.point) AS longitude,p.recorded_at,
+                CASE WHEN coalesce(p.speed_measured,p.speed_kmh<>0 OR p.device_id NOT LIKE 'phone-%')
+                    THEN p.speed_kmh END AS measured_speed,p.provenance,
                 COALESCE(NOT ST_DWithin(t.planned_route::geography,p.point::geography,
                     100 + greatest(0,coalesce(p.accuracy_meters,0))),false) AS off_route,
                 EXISTS (SELECT 1 FROM signal_events s WHERE s.device_id=p.device_id AND s.gps_status='LOST'
@@ -112,7 +115,7 @@ class TripHistory {
             CROSS JOIN LATERAL (VALUES (i.payload->'attributes'->>'fleetRouteTrace')) trace(value)
             ORDER BY p.recorded_at,p.sequence,p.event_id
             """, (row, index) -> new Point(row.getDouble("latitude"),row.getDouble("longitude"),
-                row.getObject("recorded_at",OffsetDateTime.class),row.getDouble("speed_kmh"),
+                row.getObject("recorded_at",OffsetDateTime.class),row.getObject("measured_speed",Double.class),
                 row.getString("provenance"),row.getBoolean("off_route"),row.getBoolean("signal_gap"),
                 row.getBoolean("simulated"),row.getString("simulation_trace")),
             trip.device(),trip.start(),end,MAX_POINTS+1,id);
@@ -182,25 +185,29 @@ class TripHistory {
                                      boolean truncated, boolean includeCosts) {
         var gaps = new ArrayList<Gap>();
         var stops = new ArrayList<Stop>();
-        long moving = 0;
-        long unknown = 0;
+        long moving = 0, stopped = 0, transition = 0, unknownSpeed = 0, unknown = 0;
+        boolean missingSpeed = false;
+        int classified = 0;
+        double travelled = 0;
         OffsetDateTime stopStart = null;
         if (!points.isEmpty()) {
             unknown += boundaryGap(gaps,trip.start(),points.getFirst().time());
             for (int i=1;i<points.size();i++) {
                 Point a = points.get(i-1), b = points.get(i);
                 long seconds = seconds(a.time(),b.time());
-                boolean gap = Duration.between(a.time(),b.time()).compareTo(Duration.ofSeconds(GPS_GAP_SECONDS)) > 0
-                    || b.signalGap();
-                if (!gap && a.speed() <= 3 && b.speed() <= 3) {
+                var kind = TripMotion.classify(a,b);
+                if (kind == TripMotion.Kind.DUPLICATE) continue;
+                if (kind == TripMotion.Kind.STOPPED) {
                     if (stopStart == null) stopStart = a.time();
+                    stopped += seconds;
+                    classified++;
                     continue;
                 }
                 if (stopStart != null) {
                     addStop(stops,stopStart,a.time());
                     stopStart = null;
                 }
-                if (gap) {
+                if (kind == TripMotion.Kind.GAP) {
                     ReplayAttempt attempt = attempts.get(new Interval(a.time(),b.time()));
                     JsonNode path = attempt == null ? null : attempt.positions();
                     String explanation = attempt != null && (path != null || !"RECONSTRUCTED".equals(attempt.status()))
@@ -209,8 +216,14 @@ class TripHistory {
                         : "There is no accepted road match between these GPS fixes.";
                     gaps.add(new Gap(a.time(),b.time(),path == null ? "UNKNOWN" : "ESTIMATED",path,explanation));
                     if (path == null) unknown += seconds;
-                } else if (a.speed() > 3 && b.speed() > 3) {
-                    moving += seconds;
+                } else if (kind == TripMotion.Kind.UNKNOWN) {
+                    unknownSpeed += seconds;
+                    missingSpeed = true;
+                } else {
+                    if (kind == TripMotion.Kind.MOVING) moving += seconds;
+                    else transition += seconds;
+                    classified++;
+                    travelled += TripEfficiency.distance(a.latitude(),a.longitude(),b.latitude(),b.longitude());
                 }
             }
             if (stopStart != null) addStop(stops,stopStart,points.getLast().time());
@@ -220,7 +233,9 @@ class TripHistory {
             unknown = seconds(trip.start(),end);
         }
         return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated,
-            efficiency.report(trip.comparison(),end,points,gaps,stops.size(),truncated,includeCosts), replaced);
+            new Motion(moving,stopped,transition,unknownSpeed),
+            efficiency.report(trip.comparison(),end,gaps,stops.size(),classified == 0 ? null : travelled,
+                missingSpeed,truncated,includeCosts), replaced);
     }
 
     private static long boundaryGap(List<Gap> gaps, OffsetDateTime start, OffsetDateTime end) {

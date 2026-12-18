@@ -60,7 +60,7 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 
 ## 2. Integridad de los datos y lógica del negocio
 
-**Visitas de un viaje:** corrección implementada y verificada con datos de prueba.
+**Estado:** visitas de un viaje integradas. Jornadas y costes, y clasificación por velocidad GPS, implementados y verificados con datos de prueba en una rama de revisión.
 
 | Prioridad | Situación observada | Cambio y resultado esperado |
 | --- | --- | --- |

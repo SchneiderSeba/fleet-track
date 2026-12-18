@@ -15,6 +15,7 @@ type History = {
   elapsedSeconds: number;
   movingSeconds: number;
   unknownSeconds: number;
+  motion?: {movingSeconds: number; stoppedSeconds: number; transitionSeconds: number; unknownSpeedSeconds: number};
   truncated: boolean;
   efficiency?: Efficiency;
 };
@@ -46,6 +47,11 @@ export function TripHistoryPanel({ id, token, driver }: { id: string; token: str
     <dl className="history-totals">
       <div><dt>Elapsed</dt><dd>{duration(history.elapsedSeconds)}</dd></div>
       <div><dt>Observed moving time</dt><dd>{duration(history.movingSeconds)}</dd></div>
+      {history.motion && <>
+        <div><dt>Observed stopped time</dt><dd>{duration(history.motion.stoppedSeconds) || "0s"}</dd></div>
+        <div><dt>Starting or stopping</dt><dd>{duration(history.motion.transitionSeconds) || "0s"}</dd></div>
+        <div><dt>Time with unmeasured speed</dt><dd>{duration(history.motion.unknownSpeedSeconds) || "0s"}</dd></div>
+      </>}
       <div><dt>GPS time without a route</dt><dd>{duration(history.unknownSeconds)}</dd></div>
       <div><dt>GPS stops</dt><dd>{history.efficiency?.observedStops ?? "Not available"}</dd></div>
     </dl>

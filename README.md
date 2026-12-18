@@ -73,7 +73,7 @@ flowchart TB
 
 ## Ejecución local
 
-Instala Docker con Docker Compose y ejecuta desde la raíz del proyecto. Puedes copiar `.env.example` a `.env` para cambiar la configuración de demo.
+Instala Docker con Docker Compose y ejecuta desde la raíz del proyecto. Copiá `.env.example` a `.env` si todavía no existe y comprobá que contenga `FLEET_DEPLOYMENT_MODE=demo`. La demo es explícita: sin ese valor, el backend arranca en modo producción y rechaza los secretos locales de ejemplo.
 
 ```bash
 docker compose up --build -d
@@ -90,6 +90,7 @@ Desde tu copia de FleetTrack, con Docker Desktop en marcha, creá una carpeta de
 git fetch origin
 git worktree add --detach ../FleetTrack-ui origin/ui
 cd ../FleetTrack-ui
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 docker compose -p fleettrack-ui up --build -d
 ```
 
@@ -100,7 +101,10 @@ Entrá a [FleetTrack local](http://localhost:3000) o [Driver GPS](http://localho
 - [Página HTTPS Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver)
 - [Dashboard de FleetTrack](https://frontend-production-6f9f1183.up.railway.app/)
 
-En Railway, usa `driver@fleettrack.local` para enviar GPS y `admin@fleettrack.local` para monitorear y administrar. Las contraseñas están en `FLEET_DRIVER_PASSWORD` y `FLEET_PASSWORD`, respectivamente, en el [servicio backend](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b/service/653d7e99-1a3a-4e37-b168-511c7f70a8dd?environmentId=6c8f4a9a-15aa-45a2-a724-b27fac9f2244). La cuenta `admin@fleettrack.local` conserva la contraseña de la antigua cuenta de demo `operator@fleettrack.local`.
+En producción, iniciá sesión con usuarios propios de FleetTrack. Las cuentas
+integradas de ejemplo son solo para la demo local. Antes de llevar V22 a Railway,
+verificá un administrador nominal y consultá la
+[guía de despliegue y recuperación](docs/DEPLOYMENT_SECURITY.md).
 
 1. Abre `/driver` del dominio HTTPS del frontend en el teléfono e inicia sesión con la cuenta de prueba.
 2. Toca **Start sharing GPS** y concede permiso de ubicación. Mantén la página en primer plano y la pantalla activa durante la prueba.

@@ -119,3 +119,13 @@ cargado, activá además `FLEET_TEST_CROSS_ORG=1`. Comprueba revocación manual,
 desactivación y reactivación, cambio de contraseña, HTTP 401, cierre del WebSocket
 con código 1008 y un nuevo inicio de sesión válido. El test `npm run test:phone`
 verifica que la cola sobreviva al 401 y solo se recupere con la misma cuenta.
+
+### Cuentas de demo y alta nominal (V22)
+
+`mvn -f backend/pom.xml test` comprueba la política de arranque. En un
+anfitrión Linux con Docker, `bash tests/integration/account_provisioning.sh`
+levanta un proyecto Compose descartable con un volumen PostGIS propio. Comprueba
+arranque sin cuentas, demo explícita, creación única del administrador nominal,
+rechazo de una sesión anterior de demo y que las cuentas borradas no reaparezcan.
+No apunta a ningún servicio desplegado. No reemplaza un ensayo de restauración
+de la copia del piloto.

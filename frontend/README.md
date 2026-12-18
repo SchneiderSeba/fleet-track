@@ -134,3 +134,10 @@ rechazan la sesión. En **Driver GPS**, **Sign in again** conserva la cola local
 entrar con la misma cuenta permite sincronizar las lecturas pendientes. Después
 de entrar, retomá manualmente **Start sharing** para capturar lecturas nuevas.
 Otra cuenta en el mismo teléfono no puede abrir esa cola.
+
+### Qué cuenta usar
+
+Las cuentas de ejemplo solo funcionan en la demo explícita. Para administrar
+producción, usá un administrador nominal; para **Driver GPS**, la cuenta propia
+del conductor. Si todavía no hay un administrador válido, seguí la
+[guía de alta inicial](../docs/DEPLOYMENT_SECURITY.md).

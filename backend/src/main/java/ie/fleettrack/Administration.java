@@ -18,11 +18,13 @@ class Administration {
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder passwords;
     private final Tracking tracking;
+    private final FleetAccountPolicy policy;
 
-    Administration(JdbcTemplate db, BCryptPasswordEncoder passwords, Tracking tracking) {
+    Administration(JdbcTemplate db, BCryptPasswordEncoder passwords, Tracking tracking, FleetAccountPolicy policy) {
         this.db = db;
         this.passwords = passwords;
         this.tracking = tracking;
+        this.policy = policy;
     }
 
     private enum Resource {
@@ -155,11 +157,19 @@ class Administration {
         }
         String org = jwt.getClaimAsString("org");
         String email = user.email().toLowerCase(java.util.Locale.ROOT);
+        // Existing demo rows can still be deactivated or renamed; no new reserved
+        // account can be created or re-enabled in production.
+        if (!policy.accountAllowed(email) && ("new".equals(id) || !Boolean.FALSE.equals(user.enabled()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Demo accounts cannot be enabled in production");
+        }
         String name = user.name() == null ? null : user.name().isBlank() ? "" : label(user.name());
         String hash = null;
         if (user.password() != null && !user.password().isBlank()) {
             int bytes = user.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             if (bytes < 10 || bytes > 72) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password needs 10–72 UTF-8 bytes");
+            if (!policy.passwordAllowed(user.password())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-example password");
+            }
             hash = passwords.encode(user.password());
         }
         if ("new".equals(id)) {

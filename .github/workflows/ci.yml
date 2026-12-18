@@ -15,6 +15,8 @@ jobs:
   phone-gps:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      FLEET_DEPLOYMENT_MODE: demo
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s simulator -p 'test_*.py'
@@ -65,3 +67,9 @@ jobs:
           FLEET_TEST_CROSS_ORG: '1'
       - if: failure()
         run: docker compose logs --tail 150
+  account-provisioning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/integration/account_provisioning.sh

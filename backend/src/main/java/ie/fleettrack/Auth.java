@@ -59,11 +59,13 @@ class Auth {
     private final BCryptPasswordEncoder passwords;
     private final JwtEncoder encoder;
     private final String fakeHash;
+    private final FleetAccountPolicy policy;
 
-    Auth(JdbcTemplate db, BCryptPasswordEncoder passwords, JwtEncoder encoder) {
+    Auth(JdbcTemplate db, BCryptPasswordEncoder passwords, JwtEncoder encoder, FleetAccountPolicy policy) {
         this.db = db;
         this.passwords = passwords;
         this.encoder = encoder;
+        this.policy = policy;
         fakeHash = passwords.encode(java.util.UUID.randomUUID().toString());
     }
 
@@ -71,13 +73,14 @@ class Auth {
 
     @PostMapping("/api/login")
     Map<String, String> login(@RequestBody Login body) {
-        if (body.email() == null || body.password() == null || body.password().length() > 72) {
+        if (body.email() == null || body.password() == null || body.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         var users = db.queryForList("SELECT id,organization_id,email,password_hash,enabled,role,session_version FROM users WHERE lower(email) = lower(?)", body.email());
         var user = users.isEmpty() ? Map.<String, Object>of() : users.getFirst();
         boolean valid = passwords.matches(body.password(), (String) user.getOrDefault("password_hash", fakeHash));
-        if (!valid || !Boolean.TRUE.equals(user.get("enabled"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (!valid || !Boolean.TRUE.equals(user.get("enabled")) || !policy.accountAllowed((String) user.get("email"))
+                || !policy.passwordAllowed(body.password())) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var claims = JwtClaimsSet.builder().subject((String) user.get("email"))
             .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
             .claim("org", user.get("organization_id")).claim("role", user.get("role"))

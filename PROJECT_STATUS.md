@@ -141,3 +141,16 @@ real: HTTP devuelve 401 al token anterior y el canal en vivo lo cierra en la
 siguiente validación. La prueba web conserva la cola del GPS tras reautenticar
 con la misma cuenta. Queda por medir el intervalo sin posiciones nuevas en un
 teléfono físico.
+
+### Seguridad del MVP: V22
+
+La demo requiere activación explícita. Producción no crea cuentas de ejemplo ni
+acepta sus sesiones. El alta inicial de un administrador nominal es opcional y
+de una sola vez; la migración preserva los usuarios existentes. Para desplegar
+este cambio quedan la verificación de un administrador nominal en Railway y el
+ensayo de restauración del piloto, descritos en la guía de despliegue seguro.
+
+Verificación local: Java 21 y cuatro pruebas unitarias; arranque y reinicio
+sobre PostgreSQL 17/PostGIS y Redis, rechazo de una sesión anterior de demo,
+inicio de sesión del administrador nominal, y respaldo/restauración de una
+base sintética separada. No se usaron cuentas, secretos ni datos del piloto.

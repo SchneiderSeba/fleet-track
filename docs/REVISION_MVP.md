@@ -45,6 +45,8 @@ El arranque intenta crear cuentas de demo en cada entorno. Una cuenta inicial el
 - Habilitar la carga de demo solo con una opción explícita, separar el alta inicial del administrador y verificar que producción rechace valores de ejemplo. Mantener solo el frontend público y el canal interno autenticado. Nginx ya bloquea la ruta interna y limita el login.
 - **Cierre** — Reiniciar el entorno piloto sin recrear cuentas de demo. Registrar quién controla la cuenta inicial y comprobar la restauración de una copia antes de incorporar documentos reales.
 
+**Seguimiento:** V22 separa la demo del arranque seguro y habilita un administrador nominal de alta única. Las cuentas de ejemplo no se crean ni se autentican en producción; se conserva su historial. Para el piloto quedan la confirmación del administrador, el aislamiento de red y la restauración de una copia según la [guía de despliegue](DEPLOYMENT_SECURITY.md).
+
 ### Alta operativa · Un evento defectuoso puede retrasar la flota completa
 
 [Telemetry.java:135](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/Telemetry.java#L135) y [procesamiento de la cola:213](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/backend/src/main/java/ie/fleettrack/Telemetry.java#L213).

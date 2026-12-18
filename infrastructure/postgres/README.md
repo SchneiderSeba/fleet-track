@@ -57,3 +57,9 @@ V21 añade `users.session_version` (entero positivo, valor inicial 1). La revisi
 se incrementa en la misma operación que modifica credenciales, correo, rol o
 desactiva una cuenta; la revocación manual también la incrementa y se audita.
 La migración no cambia contraseñas, posiciones ni jornadas.
+
+V22 agrega `fleet_admin_bootstrap`, un marcador transaccional por organización
+independiente de la fila del administrador. Permite conservar la decisión de alta
+aunque se borre o renombre la cuenta. La migración no modifica usuarios existentes.
+Para el piloto, verificá una [restauración aislada](../../docs/DEPLOYMENT_SECURITY.md)
+antes de incorporar documentos reales.

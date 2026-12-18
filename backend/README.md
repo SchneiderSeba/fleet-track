@@ -144,3 +144,15 @@ HTTP comprueba la versión en cada petición autenticada y el canal en vivo cier
 la sesión anterior con código 1008 en su próxima validación (cada 3,5 s).
 Los tokens anteriores a V21 se aceptan como versión inicial hasta la primera
 revocación o su vencimiento. No se amplía la vigencia de una hora.
+
+### Arranque seguro y alta nominal (V22)
+
+El modo predeterminado es `production`: no genera usuarios de demo, bloquea sus
+correos en HTTP y WebSocket y rechaza contraseñas y secretos de ejemplo conocidos.
+`FLEET_DEPLOYMENT_MODE=demo` habilita los usuarios sintéticos en un entorno
+aislado y se rechaza en Railway production. Las filas de organización y flota
+iniciales no conceden acceso; las necesitan los datos existentes y el simulador.
+El alta opcional del ADMIN nominal usa las dos variables de
+[bootstrap](../docs/DEPLOYMENT_SECURITY.md#arranque-de-una-base-nueva-sin-administrador).
+La cuenta y el marcador se confirman juntos: no se restaura ni modifica una
+cuenta por volver a arrancar. No se eliminan cuentas existentes ni sus asignaciones.

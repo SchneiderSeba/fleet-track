@@ -8,14 +8,11 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -34,25 +31,6 @@ class Telemetry {
         this.redis = redis;
         this.tx = tx;
         this.secret = secret;
-    }
-
-    @Bean ApplicationRunner seed(BCryptPasswordEncoder passwords,
-        @Value("${FLEET_PASSWORD}") String password,
-        @Value("${FLEET_DRIVER_PASSWORD:}") String driverPassword) {
-        return args -> tx.executeWithoutResult(status -> {
-            db.update("INSERT INTO organizations VALUES ('demo', 'Dublin Operations') ON CONFLICT DO NOTHING");
-            db.update("INSERT INTO fleets VALUES ('demo', 'dublin', 'Dublin fleet') ON CONFLICT DO NOTHING");
-            db.update("""
-                INSERT INTO users (organization_id,email,password_hash,role)
-                VALUES ('demo','admin@fleettrack.local',?,'ADMIN') ON CONFLICT DO NOTHING
-                """, passwords.encode(password));
-            if (!driverPassword.isBlank()) {
-                db.update("""
-                    INSERT INTO users (organization_id,email,password_hash,role)
-                    VALUES ('demo','driver@fleettrack.local',?,'DRIVER') ON CONFLICT DO NOTHING
-                    """, passwords.encode(driverPassword));
-            }
-        });
     }
 
     private void authenticate(String supplied) {

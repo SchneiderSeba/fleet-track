@@ -8,11 +8,13 @@ import org.springframework.stereotype.Component;
 class AccountAccess {
     private final JdbcTemplate db;
 
-    AccountAccess(JdbcTemplate db) { this.db = db; }
+    private final FleetAccountPolicy policy;
+
+    AccountAccess(JdbcTemplate db, FleetAccountPolicy policy) { this.db = db; this.policy = policy; }
 
     boolean current(Jwt jwt) {
         Object accountId = jwt.getClaims().get("uid");
-        if (!(accountId instanceof Number id)) return false;
+        if (!(accountId instanceof Number id) || !policy.accountAllowed(jwt.getSubject())) return false;
         Object sessionVersion = jwt.getClaims().get("sv");
         // Pre-V21 signed tokens represent the initial generation. They work
         // only until this account first changes generation or they expire.

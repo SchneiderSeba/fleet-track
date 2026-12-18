@@ -148,3 +148,8 @@ Sobre una base local desechable y el backend en modo demo, `work_hours.py` verif
 Para verificar la paginación de **Work hours**, carga las semillas desechables `tests/integration/trip_organizations.sql` y `tests/integration/work_hours_paging.sql` y ejecuta `FLEET_TEST_CROSS_ORG=1 python3 tests/integration/work_hours_paging.py`. Recorre 205 jornadas sin duplicados, incluidas fechas idénticas, y prueba autorización y carga separada de detalles. El test unitario `WorkHoursQueryCountTest` comprueba una consulta de negocio por página y tres para la API de compatibilidad incluso con 200 jornadas.
 
 Para comprobar la reconstrucción incremental sobre un entorno **desechable** en modo demo: `FLEET_TEST_INCREMENTAL_RECONSTRUCTION=1 FLEET_TEST_COMPOSE=1 python3 tests/integration/incremental_reconstruction.py`. Verifica la división del tramo con un punto tardío, la conservación del estimado, la deduplicación, el rollback, la espera por sincronización y la conciliación histórica en varias páginas.
+
+`tests/integration/fleet_live.mjs` abre diez paneles de la misma organización
+y uno de otra en un entorno desechable. Comprueba silencio en reposo,
+agrupamiento, aislamiento y resincronización. `frontend/tests/fleet-live.test.mjs`
+verifica la transición local de conectividad y la compatibilidad del protocolo.

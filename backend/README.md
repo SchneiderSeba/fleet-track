@@ -199,3 +199,13 @@ Una velocidad ausente no equivale a una medida de 0 km/h. Driver GPS envía `fle
 ### Lectura paginada de jornadas
 
 `GET /api/{admin|phone}/work-hours/page` devuelve `items` y `next` usando una sola consulta de negocio. El límite es 25 por defecto (máximo 100); para seguir, usar `next.startedAt` como `beforeAt` y `next.id` como `beforeId`. El par fecha e identificador conserva el orden incluso si dos jornadas empiezan en el mismo instante. Los detalles de interrupciones y correcciones se requieren por separado en `GET /api/{admin|phone}/work-hours/{id}/details`, con verificación de organización y de propietario para conductores. El endpoint anterior `GET /work-hours` conserva la lista completa de hasta 200 jornadas por compatibilidad y agrupa los detalles en dos consultas adicionales, en lugar de consultar cada jornada.
+
+### Actualizaciones del panel en vivo
+
+`/ws` autentica administradores y anuncia `ready` al establecer o recuperar
+la conexión. Emite avisos `change` agrupados por organización y por ciclo
+solo si hay revisiones nuevas en la base. El aviso contiene temas afectados
+y, para el historial, los dispositivos cuando se conoce el alcance. No
+contiene posiciones ni resultados. Las sesiones siguen verificándose por
+lote cada 3,5 s y se invalidan cuando caducan o se revocan. Un ping del
+protocolo mantiene viva la conexión inactiva.

@@ -14,13 +14,14 @@ import { OperationalAlerts } from "./OperationalAlerts";
 import { SimulationCleanup, useSimulationVehicles } from "./SimulationCleanup";
 import { RouteReplay } from "./RouteReplay";
 import { vehicleTimeline, type HistorySource } from "./routeReplay";
+import { ageVehicle, nextVehicleTransition, parseFleetMessage, type FleetChange } from "./fleetLive";
 import { Icon, type IconName } from "./Icon";
 import { ThemeProvider, ThemeToggle, useMapColors } from "./Theme";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 
 type Point = { latitude: number; longitude: number; recorded_at: string; provenance: string } & HistorySource;
-type Vehicle = Point & { id: string; device_id: string | null; device_name?: string; archived_phone?: boolean; has_phone_history?: boolean; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
+type Vehicle = Point & { id: string; device_id: string | null; device_name?: string; heartbeat_age_ms?: number | null; archived_phone?: boolean; has_phone_history?: boolean; name: string; fleet: string | null; connectivity: string; gps: string; speed_kmh: number | null };
 type Result = { positions: Point[]; qualityScore: number | null; processingTimeMs: number; warnings: string[] };
 type Attempt = { id: number; start_at: string; end_at: string; status: string; active: boolean; result: string | null };
 type History = { positions: Point[]; reconstructions: Attempt[]; signals: {recorded_at: string; gps_status: string}[]; truncated: boolean };
@@ -174,9 +175,9 @@ function FleetMap({ vehicles = [], selected, history, select, range }: {
   </MapContainer>;
 }
 
-function Dashboard({ vehicles, attempts, selected, select, token, openHistory, updatedAt }: {
+function Dashboard({ vehicles, attempts, selected, select, token, openHistory, updatedAt, connected }: {
   vehicles: Vehicle[]; attempts: Attempt[]; selected?: Vehicle; select: (id: string) => void;
-  token: string; openHistory: () => void; updatedAt: number;
+  token: string; openHistory: () => void; updatedAt: number; connected: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [fleet, setFleet] = useState("");
@@ -185,7 +186,7 @@ function Dashboard({ vehicles, attempts, selected, select, token, openHistory, u
   const totals = [vehicles.length, vehicles.filter(item => item.connectivity === "ONLINE").length,
     vehicles.filter(item => item.connectivity === "OFFLINE").length,
     vehicles.filter(item => item.gps === "LOST").length];
-  const route = useRouteHistory(token, selected);
+  const route = useRouteHistory(token, selected, connected);
   return <>
     <section className="metrics" aria-label="Fleet totals">
       {metricLabels.map((label, index) => (
@@ -247,14 +248,32 @@ function AttemptList({attempts}: {attempts: Attempt[]}) {
   })}</div>;
 }
 
-function useRouteHistory(token: string, selected?: Vehicle, from = "", to = "") {
-  return useQuery({ queryKey: ["history", selected?.id, from, to], enabled: Boolean(selected?.device_id || selected?.has_phone_history),
+function useRouteHistory(token: string, selected: Vehicle | undefined, connected: boolean, from = "", to = "") {
+  const client = useQueryClient();
+  const id = selected?.id, device = selected?.device_id;
+  useEffect(() => {
+    if (!id) return;
+    const invalidate = () => { void client.invalidateQueries({queryKey:["history",id]},{cancelRefetch:false}); };
+    function change(event: Event) {
+      const detail = (event as CustomEvent<FleetChange>).detail;
+      // Closed ranges may contain data from a device no longer assigned to the vehicle.
+      if (detail.topics.includes("history") && (from || to || selected?.has_phone_history ||
+          detail.devices === null || (device && detail.devices.includes(device)))) invalidate();
+    }
+    window.addEventListener("fleet:live-change",change);
+    window.addEventListener("fleet:live-resync",invalidate);
+    return () => {
+      window.removeEventListener("fleet:live-change",change);
+      window.removeEventListener("fleet:live-resync",invalidate);
+    };
+  },[client,id,device,selected?.has_phone_history,from,to]);
+  return useQuery({ queryKey: ["history", id, from, to], enabled: Boolean(selected?.device_id || selected?.has_phone_history),
     queryFn: () => {
       const params = new URLSearchParams();
       if (from) params.set("from", new Date(from).toISOString());
       if (to) params.set("to", new Date(to).toISOString());
       return api<History>(`/vehicles/${encodeURIComponent(selected!.id)}/history?${params}`, token);
-    }, refetchInterval: 10000 });
+    }, refetchInterval: !connected && !to ? 15000 : false });
 }
 
 function RouteStatus({ selected, route }: {selected?: Vehicle; route: ReturnType<typeof useRouteHistory>}) {
@@ -268,12 +287,12 @@ function RouteStatus({ selected, route }: {selected?: Vehicle; route: ReturnType
     `${count.toLocaleString()} recorded positions${route.data?.truncated ? " shown. Narrow the date range to view earlier fixes." : "."}`}</p>;
 }
 
-function TripHistory({ token, vehicles, selected, select }: {
-  token: string; vehicles: Vehicle[]; selected?: Vehicle; select: (id: string) => void;
+function TripHistory({ token, vehicles, selected, select, connected }: {
+  token: string; vehicles: Vehicle[]; selected?: Vehicle; select: (id: string) => void; connected: boolean;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const query = useRouteHistory(token, selected, from, to);
+  const query = useRouteHistory(token, selected, connected, from, to);
   const model=useMemo(() => query.data ? vehicleTimeline(query.data.positions.map(point => ({...point,time:point.recorded_at})),
     query.data.reconstructions,query.data.signals) : undefined,[query.data]);
   return <section className="panel">
@@ -413,30 +432,68 @@ function ControlRoom({session, signOut}: {session: Session; signOut: (reason?: s
     let timer: number | undefined;
     let socket: WebSocket | undefined;
     function connect() {
+      let ready = false;
       socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
       socket.onopen = () => socket?.send(session.token);
-      socket.onmessage = () => {
-        setConnected(true);
-        void client.invalidateQueries({queryKey: ["vehicles"]});
+      socket.onmessage = event => {
+        if (!active) return;
+        const message = parseFleetMessage(event.data);
+        if (!message) return;
+        if (!ready && message.type !== "change") {
+          ready = true;
+          setConnected(true);
+          void client.invalidateQueries({queryKey:["vehicles"]},{cancelRefetch:false});
+          void client.invalidateQueries({queryKey:["analytics"]},{cancelRefetch:false});
+          window.dispatchEvent(new Event("fleet:live-resync"));
+        }
+        if (message.type === "change" || message.type === "legacy") {
+          const detail: FleetChange = message.type === "change" ? message : {topics:["vehicles","history","trips","analytics"],devices:null};
+          for (const topic of ["vehicles","analytics"]) if (detail.topics.includes(topic)) {
+            void client.invalidateQueries({queryKey:[topic]},{cancelRefetch:false});
+          }
+          window.dispatchEvent(new CustomEvent<FleetChange>("fleet:live-change",{detail}));
+        }
       };
       socket.onclose = event => {
         if (!active) return;
         if (event.code === 1008) { signOut("Your session ended. Sign in again."); return; }
         setConnected(false);
+        window.dispatchEvent(new Event("fleet:live-offline"));
         timer = window.setTimeout(connect, 5000);
       };
     }
     connect();
     return () => { active = false; window.clearTimeout(timer); socket?.close(); };
   }, [session.token, client, signOut]);
-  const vehiclesQuery = useQuery({queryKey: ["vehicles"], queryFn: () => api<Vehicle[]>("/vehicles", session.token), refetchInterval: connected ? false : 4500});
+  const vehiclesVisible = ["Overview","Trip history","Trips","Alerts"].includes(page);
+  const vehiclesQuery = useQuery({queryKey:["vehicles"],queryFn:()=>api<Vehicle[]>("/vehicles",session.token),
+    enabled:vehiclesVisible,refetchInterval:connected ? false : 4500,staleTime:connected ? Infinity : 0});
   useEffect(() => {
     if (vehiclesQuery.error instanceof ApiError && vehiclesQuery.error.status === 401) {
       signOut("Your session ended. Sign in again.");
     }
   },[vehiclesQuery.error,signOut]);
-  const analytics = useQuery({queryKey: ["analytics"], queryFn: () => api<{attempts: Attempt[]}>("/analytics", session.token), refetchInterval: 8000});
-  const vehicles = vehiclesQuery.data ?? [];
+  const analytics = useQuery({queryKey:["analytics"],queryFn:()=>api<{attempts: Attempt[]}>("/analytics",session.token),
+    enabled:page==="Overview" || page==="Reconstruction",refetchInterval:connected ? false : 8000,
+    staleTime:connected ? Infinity : 0});
+  const [clock,updateClock] = useState(Date.now);
+  const observedAt = vehiclesQuery.dataUpdatedAt;
+  const elapsed = Math.max(0,clock-observedAt);
+  const nextTransition = nextVehicleTransition(vehiclesQuery.data ?? [],elapsed);
+  const transitionAt = nextTransition == null ? undefined : observedAt+elapsed+nextTransition;
+  useEffect(() => {
+    const advance = () => updateClock(Date.now());
+    window.addEventListener("focus",advance);
+    document.addEventListener("visibilitychange",advance);
+    const timer = transitionAt == null ? undefined : window.setTimeout(advance,Math.max(0,transitionAt-Date.now())+5);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus",advance);
+      document.removeEventListener("visibilitychange",advance);
+    };
+  },[transitionAt]);
+  useEffect(() => updateClock(Date.now()),[observedAt]);
+  const vehicles = (vehiclesQuery.data ?? []).map(item=>ageVehicle(item,elapsed));
   const attempts = analytics.data?.attempts ?? [];
   const selected = vehicles.find(item => item.id === id);
   const counts = ["RECONSTRUCTED","UNKNOWN","FAILED","SUPERSEDED"].map(status => ({status: displayStatus(status), count: attempts.filter(item => item.status === status).length}));
@@ -453,10 +510,10 @@ function ControlRoom({session, signOut}: {session: Session; signOut: (reason?: s
           <span className="desktop-theme"><ThemeToggle /></span>
         </div></header>
       <div className="workspace-content">
-        {vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
+        {vehiclesVisible && vehiclesQuery.isError && <p className="error" role="alert">{vehiclesQuery.error.message}</p>}
         {page === "Overview" && <Dashboard vehicles={vehicles.filter(item => !item.archived_phone)} attempts={attempts} selected={selected?.archived_phone ? undefined : selected} select={setId}
-          token={session.token} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
-        {page === "Trip history" && <TripHistory token={session.token} vehicles={vehicles} selected={selected} select={setId} />}
+          token={session.token} connected={connected} updatedAt={vehiclesQuery.dataUpdatedAt} openHistory={() => setPage("Trip history")} />}
+        {page === "Trip history" && <TripHistory token={session.token} connected={connected} vehicles={vehicles} selected={selected} select={setId} />}
         {page === "Reconstruction" && <section className="panel">
           <div className="panel-head"><h2>Reconstruction outcomes</h2><span>{attempts.length} recent attempts</span></div>
           <div className="chart"><ResponsiveContainer width="100%" height={240}><BarChart data={counts}>

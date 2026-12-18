@@ -75,3 +75,9 @@ V24 añade a `work_shifts` la recepción del cierre, el indicador de permiso GPS
 V26 añade índices para paginar las jornadas por organización o por conductor y, de forma separada, encontrar las correcciones por jornada en orden cronológico.
 
 V27 usa activadores de inserción sobre `gps_positions` y `signal_events` para escribir marcas deduplicadas en `reconstruction_work`. La cola y los cursores de conciliación sobreviven a reinicios; `reconstruction_sync_work` conserva el trabajo de pérdida explícita que todavía espera sincronización. El alcance se limita al dispositivo y los índices permiten buscar posiciones vecinas y estimados activos sin barrer el histórico en el ciclo rápido.
+
+V28 guarda revisiones por organización, tema y dispositivo en
+`fleet_change_revisions`. Se actualizan en la misma transacción del cambio
+y permiten consolidar avisos entre varias instancias sin leer el historial
+GPS. Al borrar un dispositivo se eliminan sus contadores y se emite un
+cambio general de la organización.

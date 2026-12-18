@@ -76,6 +76,8 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 
 **Reconstrucción GPS:** V27 registra el trabajo al guardar posiciones y eventos; solo recalcula los intervalos vecinos, preserva los estimados reemplazados y concilia el histórico por lotes. Se verificó localmente con lecturas tardías. La prueba de carga de 100 vehículos sigue pendiente.
 
+**Panel en vivo:** V28 agrupa avisos de cambio por organización, conserva la caducidad de sesiones y deja de renovar vehículos y analítica en pantallas que no los muestran. Los estados de conexión envejecen aunque no llegue ningún evento.
+
 El [objetivo inicial](https://github.com/SchneiderSeba/fleet-track/blob/63a175648bfcd1fe9c35ec25abf9272d862650ab/ROADMAP.md#L10) abarca hasta 100 vehículos. Estos son costes deducidos del código. El tiempo real depende del volumen, la red y los planes de consulta.
 
 | Prioridad | Evidencia | Primer cambio y medida |

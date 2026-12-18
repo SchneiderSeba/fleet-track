@@ -64,7 +64,7 @@ function live(token) {
 const admin = await login(adminEmail,password);
 const before = live(admin.token);
 try {
-  assert.equal(await before.ready,"refresh");
+  assert.deepEqual(JSON.parse(await before.ready),{type:"ready"});
   const started = performance.now();
   await changeUser(admin.accountId,adminEmail,"ADMIN",true,changed);
   await request("/vehicles",admin.token,undefined,"GET",401);
@@ -78,7 +78,7 @@ try {
   assert.equal(renewed.accountId,admin.accountId);
   await request("/vehicles",renewed.token);
   const later = live(renewed.token);
-  try { assert.equal(await later.ready,"refresh"); }
+  try { assert.deepEqual(JSON.parse(await later.ready),{type:"ready"}); }
   finally { later.ws.close(); }
 } finally { before.ws.close(); }
 console.log("Session tests passed: explicit revoke, disable/re-enable, password rotation, live close and fresh sign-in.");

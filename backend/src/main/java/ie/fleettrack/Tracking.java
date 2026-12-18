@@ -36,6 +36,7 @@ class Tracking {
         return db.queryForList("""
             SELECT v.id,v.name,coalesce(l.device_id,d.id) AS device_id,
               fleet_device_label(coalesce(l.device_id,d.id)) AS device_name,
+              CASE WHEN h.received_at IS NOT NULL THEN greatest(0,extract(epoch FROM now()-h.received_at)*1000)::bigint END AS heartbeat_age_ms,
               moving.device_id IS NOT NULL AS archived_phone,
               EXISTS(SELECT 1 FROM phone_vehicle_links previous
                 WHERE previous.organization_id=v.organization_id AND previous.vehicle_id=v.id) AS has_phone_history,

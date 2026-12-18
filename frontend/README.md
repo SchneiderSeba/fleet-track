@@ -153,3 +153,12 @@ En **Work hours**, el administrador puede corregir horas, marcar una jornada cer
 En **Route history**, el tiempo en movimiento, detenido, en transición o sin velocidad medida se distingue del tiempo sin ruta GPS. Una velocidad ausente no marca al vehículo como detenido.
 
 **Navegación en Work hours.** Se muestran 25 jornadas por página. El resumen más reciente se actualiza cada 15 segundos; las páginas anteriores no se sondean periódicamente. Abre **Signal interruptions and corrections** para consultar esos detalles. Solo se refrescan automáticamente mientras están abiertos y la jornada continúa activa.
+
+### Actualizaciones del panel
+
+La flota y la analítica se actualizan por cambios del WebSocket y al
+reconectar. Analítica solo se pide en Flota en vivo y Reconstrucción;
+fuera de las pantallas que usan vehículos tampoco se descarga su lista.
+La flota pasa a demorada (12 s) o desconectada (30 s) según la última señal,
+sin descargar de nuevo todas las unidades. Si el canal en vivo no está
+disponible, las vistas activas conservan el sondeo de respaldo.

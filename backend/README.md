@@ -156,3 +156,22 @@ El alta opcional del ADMIN nominal usa las dos variables de
 [bootstrap](../docs/DEPLOYMENT_SECURITY.md#arranque-de-una-base-nueva-sin-administrador).
 La cuenta y el marcador se confirman juntos: no se restaura ni modifica una
 cuenta por volver a arrancar. No se eliminan cuentas existentes ni sus asignaciones.
+
+### Aislamiento de eventos GPS (V23)
+
+La entrada de Traccar valida coordenadas, tiempo con zona horaria, secuencia
+entera y números finitos antes de encolar. Se preserva la fecha de captura en UTC,
+la fecha de recepción y el mensaje original para diagnóstico y trazas del
+simulador. Se acepta una secuencia entera representada como `25.0`.
+Una posición inválida de un dispositivo conocido queda apartada con un motivo
+estable y no genera confirmación. Un evento corregido necesita un ID nuevo.
+El consumidor trata cada posición en su propia transacción; PostgreSQL conserva
+los intentos y la próxima ejecución, con espera creciente de 2 s a 5 min ante
+fallos de persistencia. Redis es solo un aviso, no contiene el estado de reintento.
+Las confirmaciones exigen una posición persistida; las repeticiones no la duplican.
+Un ADMIN puede consultar hasta 100 diagnósticos de su organización en
+`GET /api/admin/telemetry/diagnostics`, sin coordenadas ni cuerpos originales.
+
+La recepción HTTP de Traccar no es una confirmación de persistencia. El
+simulador usa `/internal/acks` para posiciones persistidas y
+`/internal/rejections` para retirar de su cola solo los rechazos ya archivados.

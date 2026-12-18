@@ -12,3 +12,7 @@ flowchart LR
 ```
 
 La bandeja de entrada conserva los eventos pendientes si Redis está inaccesible. El [backend](../../backend/README.md) confirma al emisor tras la persistencia en PostgreSQL. El [archivo de Compose](../../docker-compose.yml) documenta la red interna y el volumen `/data`.
+
+A partir de V23, el stream de posiciones recibe avisos después de confirmar el
+inbox en PostgreSQL. Un aviso puede descartarse sin perder el evento: la base
+conserva carga, reintentos, cuarentena y confirmación de persistencia.

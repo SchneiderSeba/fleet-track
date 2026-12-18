@@ -129,3 +129,13 @@ arranque sin cuentas, demo explícita, creación única del administrador nomina
 rechazo de una sesión anterior de demo y que las cuentas borradas no reaparezcan.
 No apunta a ningún servicio desplegado. No reemplaza un ensayo de restauración
 de la copia del piloto.
+
+### Aislamiento de eventos GPS (V23)
+
+La integración `tests/integration/telemetry_queue.py` requiere un backend y una
+base **descartables**, no producción. Activá `FLEET_TEST_TELEMETRY=1`; configurá
+`FLEET_TEST_URL` con la URL directa al backend de prueba, y el entorno de `psql`
+para la misma base, o `FLEET_TEST_COMPOSE=1` para usar el servicio de Compose.
+En Compose, `FLEET_TEST_RESTART=1` añade un reinicio del backend al escenario.
+Comprueba cuarentena sin confirmación, progreso de dos flotas, reintento de un
+fallo transitorio, diagnóstico persistente y sin acceso cruzado, y deduplicación.

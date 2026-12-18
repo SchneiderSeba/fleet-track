@@ -269,10 +269,20 @@ class Simulator:
             SELECT event FROM queue WHERE device=? AND retries>0 ORDER BY sequence LIMIT 200
             """, (device,)).fetchall()
         if pending:
-            confirmed = internal("acks", {"deviceId": device, "eventIds": [row[0] for row in pending]})
+            batch = {"deviceId": device, "eventIds": [row[0] for row in pending]}
+            confirmed = internal("acks", batch) or []
+            rejected = []
+            try:
+                # A terminal rejection is not a GPS confirmation. The backend
+                # has quarantined it, so it must not block later acknowledgements.
+                rejected = internal("rejections", batch) or []
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                # A rolling deploy may not have installed the new endpoint yet.
             with self.db:
                 self.db.executemany("DELETE FROM queue WHERE device=? AND event=?",
-                                    ((device, event) for event in confirmed or []))
+                                    ((device, event) for event in set(confirmed) | set(rejected)))
         empty = self.db.execute("SELECT 1 FROM queue WHERE device=? LIMIT 1", (device,)).fetchone() is None
         internal("heartbeat", {"deviceId": device, "synced": empty, "generation": vehicle.generation})
 

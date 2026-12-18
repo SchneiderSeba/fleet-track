@@ -20,3 +20,5 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 - [0011 · Identidad estable del teléfono GPS](0011-phone-tracker-ownership.md)
 
 - [0012 · Cuentas de demo y alta nominal](0012-demo-provisioning.md)
+
+- [0013 · Aislamiento de eventos GPS](0013-telemetry-inbox-isolation.md)

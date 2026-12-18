@@ -49,6 +49,15 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" node tests/integration/session_revocation.mjs
+      - name: Verify telemetry quarantine and retry across a restart
+        env:
+          FLEET_TEST_TELEMETRY: '1'
+          FLEET_TEST_COMPOSE: '1'
+          FLEET_TEST_RESTART: '1'
+        run: |
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/telemetry_queue.py
       - run: python3 tests/integration/phone_gps.py
         env:
           FLEET_TEST_CROSS_ORG: '1'

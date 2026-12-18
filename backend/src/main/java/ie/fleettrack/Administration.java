@@ -19,12 +19,20 @@ class Administration {
     private final BCryptPasswordEncoder passwords;
     private final Tracking tracking;
     private final FleetAccountPolicy policy;
+    private final TelemetryInbox inbox;
 
-    Administration(JdbcTemplate db, BCryptPasswordEncoder passwords, Tracking tracking, FleetAccountPolicy policy) {
+    Administration(JdbcTemplate db, BCryptPasswordEncoder passwords, Tracking tracking, FleetAccountPolicy policy, TelemetryInbox inbox) {
         this.db = db;
         this.passwords = passwords;
         this.tracking = tracking;
         this.policy = policy;
+        this.inbox = inbox;
+    }
+
+    @GetMapping("/telemetry/diagnostics")
+    List<TelemetryInbox.Diagnostic> telemetryDiagnostics(@AuthenticationPrincipal Jwt jwt) {
+        Tracking.requireAdmin(jwt);
+        return inbox.diagnostics(jwt.getClaimAsString("org"));
     }
 
     private enum Resource {

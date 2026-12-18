@@ -25,3 +25,8 @@ Consulta [Compose](../docker-compose.yml) para las direcciones internas y [DataB
 Cada muestra conserva la geometría entre muestras como metadato de Traccar: ejecución, ordinal y vértices viales cruzados. El ruido GPS se aplica solo a lo largo de la arista actual, sin retroceder por ella. Durante pérdida GPS se omiten las posiciones y se avanza el ordinal; al recuperar Internet, la cola conserva la misma geometría y los mismos identificadores. Reiniciar crea una ejecución nueva, no una línea entre el fin anterior y el comienzo nuevo.
 
 Al confirmar una limpieza en la web, el simulador se detiene. El worker procesa únicamente los IDs solicitados: descarta su cola y verdad de referencia en SQLite, elimina el dispositivo simulado correspondiente en la cuenta de Traccar y confirma la limpieza. Si falla la comunicación, reintenta sin borrar otros vehículos. La generación distingue una ejecución posterior de los reenvíos anteriores; un dispositivo de Traccar con identidad discordante no se elimina.
+
+Con V23, la cola conserva todas las entregas pendientes hasta que el backend
+confirma la posición o informa una cuarentena terminal por separado. Estas
+lecturas rechazadas dejan de reintentarse en el simulador, pero no se contabilizan
+como posiciones confirmadas y se conservan en el inbox de PostgreSQL.

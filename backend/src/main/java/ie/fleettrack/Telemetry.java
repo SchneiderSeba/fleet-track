@@ -3,17 +3,11 @@ package ie.fleettrack;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.connection.stream.StreamRecords;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,15 +15,13 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/internal")
 class Telemetry {
     private final JdbcTemplate db;
-    private final StringRedisTemplate redis;
-    private final TransactionTemplate tx;
+    private final TelemetryInbox inbox;
     private final String secret;
 
-    Telemetry(JdbcTemplate db, StringRedisTemplate redis, TransactionTemplate tx,
+    Telemetry(JdbcTemplate db, TelemetryInbox inbox,
               @Value("${FLEET_DEVICE_SECRET}") String secret) {
         this.db = db;
-        this.redis = redis;
-        this.tx = tx;
+        this.inbox = inbox;
         this.secret = secret;
     }
 
@@ -117,25 +109,11 @@ class Telemetry {
         String device = body.path("device").path("uniqueId").asText();
         JsonNode position = body.path("position");
         String event = position.path("attributes").path("fleetEventId").asText();
+        if (device.isBlank() || device.length() > 200 || event.isBlank() || event.length() > 100) return;
         if (!SimulationCleanup.accepts(db,device,position.path("attributes").path("fleetSimulatorGeneration").asText())) return;
-        if (event.isBlank() || event.length() > 100 || !position.path("valid").asBoolean()) return;
-        double latitude = position.path("latitude").asDouble(Double.NaN);
-        double longitude = position.path("longitude").asDouble(Double.NaN);
-        if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
-        if (db.update("""
-            INSERT INTO telemetry_inbox(device_id,event_id,payload)
-            SELECT id,?,?::jsonb FROM devices WHERE id=?
-            ON CONFLICT DO NOTHING
-            """, event, position.toString(), device) > 0) {
-            try {
-                redis.opsForStream().add(StreamRecords.string(Map.of("device", device, "event", event))
-                    .withStreamKey("fleettrack:positions"));
-            } catch (org.springframework.dao.DataAccessException unavailable) {
-                // The durable inbox remains available for reconciliation.
-            }
-        }
+        // Traccar's HTTP receipt only stops transport retries. It does not confirm
+        // a position: persistence and terminal rejections are reported separately.
+        inbox.receive(device,event,position);
     }
 
     @PostMapping("/signal")
@@ -143,13 +121,19 @@ class Telemetry {
     void signal(@RequestHeader("X-Fleet-Key") String key, @RequestBody Event event) {
         authenticate(key);
         if (!SimulationCleanup.accepts(db,event.deviceId(),event.generation())) return;
-        if (!List.of("VALID", "DEGRADED", "LOST", "UNKNOWN").contains(event.gpsStatus())) {
+        if (event.gpsStatus() == null || !List.of("VALID", "DEGRADED", "LOST", "UNKNOWN").contains(event.gpsStatus())
+            || event.eventId() == null || event.eventId().isBlank() || event.eventId().length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        java.time.OffsetDateTime time;
+        try { time = TelemetryPosition.timestamp(event.recordedAt()); }
+        catch (TelemetryPosition.Invalid invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid GPS signal timestamp");
         }
         db.update("""
             INSERT INTO signal_events SELECT id,?,?,? FROM devices WHERE id=? AND organization_id='demo'
             ON CONFLICT DO NOTHING
-            """, event.eventId(), OffsetDateTime.parse(event.recordedAt()), event.gpsStatus(), event.deviceId());
+            """, event.eventId(), time, event.gpsStatus(), event.deviceId());
     }
 
     record Heartbeat(String deviceId, boolean synced, String generation) {}
@@ -167,15 +151,35 @@ class Telemetry {
 
     record Acks(String deviceId, List<String> eventIds) {}
 
-    @PostMapping("/acks")
-    List<String> acks(@RequestHeader("X-Fleet-Key") String key, @RequestBody Acks body) {
+    @PostMapping("/rejections")
+    List<String> rejections(@RequestHeader("X-Fleet-Key") String key, @RequestBody Acks body) {
         authenticate(key);
+        validateAckRequest(body);
+        return db.query("""
+            SELECT event_id FROM telemetry_inbox JOIN devices ON devices.id=device_id
+            WHERE device_id=? AND organization_id='demo' AND rejected_at IS NOT NULL AND event_id=ANY(?)
+            """, ps -> {
+                ps.setString(1,body.deviceId());
+                ps.setArray(2,ps.getConnection().createArrayOf("text",body.eventIds().toArray(String[]::new)));
+            }, (rs,row) -> rs.getString(1));
+    }
+
+    private static void validateAckRequest(Acks body) {
         if (body.eventIds() == null || body.eventIds().size() > 200) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+    }
+
+    @PostMapping("/acks")
+    List<String> acks(@RequestHeader("X-Fleet-Key") String key, @RequestBody Acks body) {
+        authenticate(key);
+        validateAckRequest(body);
         return db.query("""
             SELECT event_id FROM telemetry_inbox JOIN devices ON devices.id=device_id
-            WHERE device_id=? AND organization_id='demo' AND processed_at IS NOT NULL AND event_id=ANY(?)
+            WHERE device_id=? AND organization_id='demo' AND processed_at IS NOT NULL
+              AND rejected_at IS NULL AND event_id=ANY(?)
+              AND EXISTS (SELECT 1 FROM gps_positions p
+                          WHERE p.device_id=telemetry_inbox.device_id AND p.event_id=telemetry_inbox.event_id)
             UNION ALL
             SELECT event_id FROM signal_events JOIN devices ON devices.id=device_id
             WHERE device_id=? AND organization_id='demo' AND event_id=ANY(?)
@@ -188,48 +192,4 @@ class Telemetry {
             }, (rs, row) -> rs.getString(1));
     }
 
-    @Scheduled(fixedDelay = 1000)
-    void drain() {
-        try {
-            var stream = redis.opsForStream();
-            var records = stream.range("fleettrack:positions", org.springframework.data.domain.Range.unbounded(),
-                org.springframework.data.redis.connection.Limit.limit().count(200));
-            if (records != null) {
-                for (var entry : records) {
-                    process(entry.getValue().get("device").toString(), entry.getValue().get("event").toString());
-                    stream.delete("fleettrack:positions", entry.getId());
-                }
-            }
-        } catch (org.springframework.dao.DataAccessException unavailable) {
-            // Continue with the durable inbox if Redis is unavailable.
-        }
-        db.queryForList("""
-            SELECT device_id,event_id FROM telemetry_inbox
-            WHERE processed_at IS NULL ORDER BY delivered_at LIMIT 200
-            """).forEach(row -> process((String) row.get("device_id"), (String) row.get("event_id")));
-    }
-
-    private void process(String device, String event) {
-        tx.executeWithoutResult(status -> {
-            // The simulator slot lock prevents this inbox drain from racing a purge.
-            if (device.matches("sim-[0-9]{3}")) db.queryForList("""
-                SELECT state FROM simulator_slots WHERE device_id=? FOR SHARE
-                """,String.class,device);
-            db.update("""
-                INSERT INTO gps_positions
-                SELECT device_id,event_id,COALESCE((payload->'attributes'->>'fleetSequence')::numeric::bigint,0),
-                    (payload->>'fixTime')::timestamptz,delivered_at,
-                    ST_SetSRID(ST_MakePoint((payload->>'longitude')::float8,(payload->>'latitude')::float8),4326),
-                    (payload->>'speed')::float8*1.852,(payload->>'course')::float8,
-                    (payload->>'accuracy')::float8,(payload->>'altitude')::float8,
-                    CASE WHEN delivered_at-(payload->>'fixTime')::timestamptz > interval '15 seconds'
-                    OR payload->'attributes'->>'fleetRecovered' IN ('1','1.0','true')
-                    THEN 'RECOVERED' ELSE 'CONFIRMED' END
-                FROM telemetry_inbox WHERE device_id=? AND event_id=? AND processed_at IS NULL
-                ON CONFLICT DO NOTHING
-                """, device, event);
-            db.update("UPDATE telemetry_inbox SET processed_at=? WHERE device_id=? AND event_id=? AND processed_at IS NULL",
-                java.sql.Timestamp.from(Instant.now()), device, event);
-        });
-    }
 }

@@ -63,3 +63,9 @@ independiente de la fila del administrador. Permite conservar la decisión de al
 aunque se borre o renombre la cuenta. La migración no modifica usuarios existentes.
 Para el piloto, verificá una [restauración aislada](../../docs/DEPLOYMENT_SECURITY.md)
 antes de incorporar documentos reales.
+
+V23 conserva el mensaje original en `telemetry_inbox` y añade el payload GPS
+normalizado, contador de intentos, hora del próximo intento, motivo y cuarentena.
+No borra ni modifica posiciones existentes. Los eventos antiguos pendientes
+se normalizan al procesar; solo los pendientes elegibles entran en el índice de
+reintento. Los rechazados se conservan para diagnóstico y no se marcan procesados.

@@ -56,6 +56,8 @@ La entrada valida coordenadas, identidad y validez. Otras conversiones, como hor
 - Validar y normalizar al entrar. Aislar el error por evento, registrar intentos y próxima ejecución, apartar los inválidos con motivo y mantenerlos disponibles para revisión. No emitir confirmación de persistencia de una posición inválida.
 - **Cierre** — Ante un evento inválido seguido de lecturas válidas de dos organizaciones, ambas flotas avanzan. Un reinicio conserva el diagnóstico y los reintentos no duplican posiciones.
 
+**Seguimiento:** V23 valida y aísla los eventos por escrito en el inbox de PostgreSQL, conserva los reintentos y muestra diagnósticos sin ubicación por organización. Un mensaje inválido no cuenta como posición confirmada.
+
 ## 2. Integridad de los datos y lógica del negocio
 
 | Prioridad | Situación observada | Cambio y resultado esperado |

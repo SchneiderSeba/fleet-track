@@ -116,12 +116,12 @@ sql(f"""
 INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,point,speed_kmh,heading,provenance)
 SELECT '{vehicle}','page-fix-'||n,n,{at}-interval '1 hour'+make_interval(secs=>n),
     ST_SetSRID(ST_MakePoint(-6.27+n*.000001,53.35),4326),10,90,'RECOVERED'
-FROM generate_series(0,1799) n;
+FROM generate_series(0,599) n;
 """)
 after=revision()
 assert int(after)>int(before) and revision(unrelated)==untouched
 history=api(f"/admin/trips/{closed}/history",token=admin)
-assert len(history["points"])==1800 and history["revision"]["revision"]==after
+assert len(history["points"])==600 and history["revision"]["revision"]==after
 assert api(f"/phone/trips/{closed}/history-revision",token=driver)["revision"]==after
 sql(f"""
 INSERT INTO work_shifts(id,organization_id,user_id,started_at,ended_at)

@@ -151,9 +151,22 @@ Para comprobar la reconstrucción incremental sobre un entorno **desechable** en
 
 `tests/integration/fleet_live.mjs` abre diez paneles de la misma organización
 y uno de otra en un entorno desechable. Comprueba silencio en reposo,
-agrupamiento, aislamiento y resincronización. `frontend/tests/fleet-live.test.mjs`
-verifica la transición local de conectividad y la compatibilidad del protocolo.
+agrupamiento, aislamiento y resincronización. En CI, el job `fleet-live`
+arranca únicamente backend, PostgreSQL/PostGIS y Redis con volúmenes propios.
+La [semilla](integration/fleet_live.sql) agrega solo otra organización y su
+administrador sintético, sin historial ni telemetría de las demás suites.
+El arranque, la semilla y la prueba se reportan como pasos distintos. Un fallo
+muestra el estado y los logs de Compose; si falla la comprobación WebSocket,
+también muestra los tipos de eventos por panel, sin tokens ni ubicaciones.
+La prueba sigue siendo obligatoria: no se reintenta ni se ignoran mensajes en reposo.
+El job `phone-gps` conserva los escenarios restantes en su propia pila.
+Para reproducirlo en Linux con Docker, seguí los pasos de `fleet-live` en la
+[definición de CI](../.github/workflows/ci.yml) con un nombre de proyecto nuevo,
+modo demo y volúmenes descartables. No reutilices una base de otras pruebas
+ni apuntes a producción.
+`frontend/tests/fleet-live.test.mjs` verifica la transición local de conectividad
+y la compatibilidad del protocolo.
 
-`FLEET_TEST_TRIP_PAGING=1 FLEET_TEST_COMPOSE=1 FLEET_TEST_CROSS_ORG=1 python3 tests/integration/trip_pages.py` verifica cursores de despacho, empates, filtros, viajes activos, revisiones y aislamiento sobre una base **desechable** en modo demo. Imprime bytes sin compresión y el percentil 95 local para 360 viajes de 30 días y una ruta de 1.800 puntos; no es una medición de producción.
+`FLEET_TEST_TRIP_PAGING=1 FLEET_TEST_COMPOSE=1 FLEET_TEST_CROSS_ORG=1 python3 tests/integration/trip_pages.py` verifica cursores de despacho, empates, filtros, viajes activos, revisiones y aislamiento sobre una base **desechable** en modo demo. Imprime bytes sin compresión y el percentil 95 local para 360 viajes de 30 días y una ruta de 600 puntos; no es una medición de producción.
 
 Las pruebas de jornadas comparan las claves del resumen, listado compatible, cursor, cierre e historial de correcciones. `npm run test:work-hours` verifica las rutas y payloads de la interfaz, el detalle bajo demanda y los formularios separados.

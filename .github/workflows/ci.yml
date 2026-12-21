@@ -58,11 +58,6 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/telemetry_queue.py
-      - name: Verify grouped fleet updates and quiet idle dashboards
-        run: |
-          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
-          test -n "$backend_ip"
-          FLEET_TEST_URL="http://$backend_ip:8080" node tests/integration/fleet_live.mjs
       - name: Verify paged work hours and isolated shift details
         env:
           FLEET_TEST_CROSS_ORG: '1'
@@ -86,3 +81,36 @@ jobs:
           FLEET_TEST_INCREMENTAL_RECONSTRUCTION: '1'
           FLEET_TEST_COMPOSE: '1'
         run: python3 tests/integration/incremental_reconstruction.py
+      - name: Show Compose status and logs on failure
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=100
+  fleet-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: fleet-live-ci
+      FLEET_DEPLOYMENT_MODE: demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start isolated live-test services
+        run: docker compose up --build -d --wait --wait-timeout 240 backend
+      - name: Seed the second test organization
+        run: docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/fleet_live.sql
+      - name: Verify grouped fleet updates and quiet idle dashboards
+        run: |
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" node tests/integration/fleet_live.mjs
+      - name: Show Compose status and logs on failure
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=100
+      - name: Remove disposable services and volumes
+        if: always()
+        run: docker compose down --volumes

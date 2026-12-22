@@ -1,0 +1,5 @@
+# Prevent the scheduled incident evaluator from changing synthetic paging fixtures.
+services:
+  backend:
+    environment:
+      FLEET_ALERT_SCAN_MILLIS: "3600000"

@@ -1,3 +1,4 @@
+import {AlertPager,AlertPageStatus,useAlertPage,type AlertStatus} from "./alertPages";
 import { FormEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
@@ -117,13 +118,14 @@ export function PurchasingPanel({token}:{token:string}) {
   </section>;
 }
 
-export function InventoryAlerts({token,filter}:{token:string;filter:string}) {
+export function InventoryAlerts({token,filter}:{token:string;filter:AlertStatus}) {
   const client=useQueryClient();
   const key=["inventory-alerts",token];
-  const alerts=useQuery({queryKey:key,queryFn:()=>api<Alert[]>("/admin/alerts/inventory",token),refetchInterval:5000});
+  const page=useAlertPage<Alert>("/admin/alerts/inventory",token,filter,key[0]);
+  const alerts=page.query;
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const data=alerts.data?.filter(a=>filter==="all"||(filter==="open"?!a.closedAt:!!a.closedAt));
+  const data=alerts.data?.items;
   async function acknowledge(id:string) {
     setBusy(true);setError("");
     try {
@@ -133,10 +135,9 @@ export function InventoryAlerts({token,filter}:{token:string;filter:string}) {
   }
   return <section aria-label="Inventory alerts">
     <div className="panel-head"><div><h2>Inventory alerts</h2><p>Low stock across the organization’s locations.</p></div></div>
-    {alerts.isError&&<p className="empty error" role="alert">{alerts.error.message}</p>}
+    <AlertPageStatus data={alerts.data} error={alerts.error?.message} pending={alerts.isPending} retry={()=>void alerts.refetch()} />
     {error&&<p className="empty error" role="alert">{error}</p>}
-    {alerts.isPending&&<p className="empty" role="status">Loading inventory alerts…</p>}
-    {data?.length===0&&<p className="empty">No stock incidents to show.</p>}
+    {!alerts.isError&&data?.length===0&&<p className="empty">No stock incidents to show.</p>}
     <div className="alerts-grid">{data?.map(a=><article className="incident-card" key={a.id}>
       <div className="incident-title"><h3>Low stock · {a.itemName}</h3>
         <span className={`status ${a.closedAt?"online":"offline"}`}>{a.closedAt?"Recovered":"Open"}</span></div>
@@ -147,5 +148,6 @@ export function InventoryAlerts({token,filter}:{token:string;filter:string}) {
       {!a.acknowledgedAt&&!a.closedAt&&<div className="form-buttons">
         <button className="primary" disabled={busy} onClick={()=>void acknowledge(a.id)}>Acknowledge</button></div>}
     </article>)}</div>
+    <AlertPager page={page} label="Inventory incident pages" />
   </section>;
 }

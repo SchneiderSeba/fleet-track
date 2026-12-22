@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Icon } from "./Icon";
 import { InventoryAlerts } from "./PurchasingPanel";
+import {AlertPager,AlertPageStatus,useAlertPage,type AlertStatus} from "./alertPages";
 
 type Rules = {offlineSeconds:number;gpsLossSeconds:number;deviationMeters:number;deviationSeconds:number};
 type Kind = "OFFLINE"|"GPS_LOST"|"OFF_ROUTE";
@@ -25,16 +26,22 @@ function duration(from:string,to:string|null,now:number) {
 
 export function OperationalAlerts({token,openVehicle,openTrip,hasVehicle}:{token:string;
     openVehicle:(id:string)=>void;openTrip:(id:string)=>void;hasVehicle:(id:string)=>boolean}) {
+  const [filter,setFilter]=useState<AlertStatus>("all");
+  return <OperationalAlertList key={token+":"+filter} token={token} openVehicle={openVehicle}
+    openTrip={openTrip} hasVehicle={hasVehicle} filter={filter} setFilter={setFilter} />;
+}
+function OperationalAlertList({token,openVehicle,openTrip,hasVehicle,filter,setFilter}:{
+  token:string;openVehicle:(id:string)=>void;openTrip:(id:string)=>void;hasVehicle:(id:string)=>boolean;
+  filter:AlertStatus;setFilter:(filter:AlertStatus)=>void}) {
   const client=useQueryClient();
   const key=["operational-incidents",token], ruleKey=["operational-alert-rules",token];
-  const incidents=useQuery({queryKey:key,queryFn:()=>api<Incident[]>("/admin/alerts",token),refetchInterval:5000});
+  const page=useAlertPage<Incident>("/admin/alerts",token,filter,key[0]);
+  const incidents=page.query;
   const rules=useQuery({queryKey:ruleKey,queryFn:()=>api<Rules>("/admin/alerts/rules",token)});
-  const [filter,setFilter]=useState("all");
   const [editing,setEditing]=useState(false);
   const [busy,setBusy]=useState("");
   const [feedback,setFeedback]=useState<{error:boolean;text:string}>();
-  const all=incidents.data??[];
-  const visible=all.filter(i=>filter==="all"||(filter==="open"?!i.closedAt:!!i.closedAt));
+  const visible=incidents.data?.items??[];
   const now=incidents.dataUpdatedAt || Date.now();
   async function saveRules(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,14 +81,13 @@ export function OperationalAlerts({token,openVehicle,openTrip,hasVehicle}:{token
         <button type="button" className="secondary" disabled={Boolean(busy)} onClick={()=>setEditing(false)}>Cancel</button></div>
     </form>}
     <div className="alerts-filters">
-      <label>Incident status<select value={filter} onChange={event=>setFilter(event.target.value)}>
+      <label>Incident status<select disabled={Boolean(busy)||editing} value={filter} onChange={event=>setFilter(event.target.value as AlertStatus)}>
         <option value="all">All incidents</option><option value="open">Open</option><option value="closed">Closed</option>
       </select></label>
-      <span>{all.filter(i=>!i.closedAt).length} open · Latest {all.length===200?"200 ": ""}incidents</span>
+      <AlertPageStatus data={incidents.data} error={incidents.error?.message} pending={incidents.isPending}
+        retry={()=>void incidents.refetch()} />
     </div>
     {feedback && <p className={`empty ${feedback.error?"error":""}`} role={feedback.error?"alert":"status"}>{feedback.text}</p>}
-    {incidents.isError && <p className="empty error" role="alert">{incidents.error.message}</p>}
-    {incidents.isPending && <p className="empty" role="status">Loading incidents…</p>}
     {!incidents.isPending&&!incidents.isError&&!visible.length && <p className="empty">No incidents to show.</p>}
     <div className="alerts-grid">{visible.map(i=><article className="incident-card" key={i.id}>
       <div className="incident-title"><Icon name="alert" /><h3>{categories[i.kind]}</h3>
@@ -103,6 +109,7 @@ export function OperationalAlerts({token,openVehicle,openTrip,hasVehicle}:{token
         {i.tripId && <button className="secondary" onClick={()=>openTrip(i.tripId!)}>Open trip</button>}
       </div>
     </article>)}</div>
+    <AlertPager page={page} label="Operational incident pages" />
     <InventoryAlerts token={token} filter={filter} />
   </section>;
 }

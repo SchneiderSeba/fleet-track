@@ -14,6 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -159,6 +160,19 @@ class Purchasing {
             ORDER BY (closed_at IS NULL) DESC,opened_at DESC,id DESC LIMIT 200
             """,(r,n)->new Alert(r.getObject(1,UUID.class),r.getString(2),r.getBigDecimal(3),r.getBigDecimal(4),
                 r.getObject(5,OffsetDateTime.class),r.getObject(6,OffsetDateTime.class),r.getObject(7,OffsetDateTime.class)),org(jwt));
+    }
+
+    @GetMapping("/alerts/inventory/page")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    AlertPages.Page<Alert> alertsPage(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue="all") String status,
+            @RequestParam(defaultValue="25") int limit,
+            @RequestParam(required=false) String beforeAt,@RequestParam(required=false) UUID beforeId) {
+        return AlertPages.read(db,AlertPages.Source.INVENTORY,org(jwt),status,limit,beforeAt,beforeId,
+            "i.id,i.item_name,i.quantity,i.minimum_stock,i.opened_at,i.acknowledged_at,i.closed_at",
+            (r,n)->new Alert(r.getObject(1,UUID.class),r.getString(2),r.getBigDecimal(3),r.getBigDecimal(4),
+                r.getObject(5,OffsetDateTime.class),r.getObject(6,OffsetDateTime.class),r.getObject(7,OffsetDateTime.class)),
+            i->new AlertPages.Cursor(i.openedAt(),i.id()));
     }
 
     @PostMapping("/alerts/inventory/{id}/acknowledge")

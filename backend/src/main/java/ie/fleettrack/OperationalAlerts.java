@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -41,6 +42,23 @@ class OperationalAlerts {
                 row.getString(5),row.getObject(6,UUID.class),row.getObject(7,OffsetDateTime.class),
                 row.getObject(8,OffsetDateTime.class),row.getObject(9,OffsetDateTime.class),row.getString(10),
                 row.getObject(11,OffsetDateTime.class),row.getString(12)),jwt.getClaimAsString("org"));
+    }
+
+    @GetMapping("/page")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    AlertPages.Page<Incident> page(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue="all") String status,
+            @RequestParam(defaultValue="25") int limit,
+            @RequestParam(required=false) String beforeAt,@RequestParam(required=false) UUID beforeId) {
+        Tracking.requireAdmin(jwt);
+        return AlertPages.read(db,AlertPages.Source.OPERATIONAL,jwt.getClaimAsString("org"),status,limit,beforeAt,beforeId,
+            """
+            i.id,i.kind,fleet_device_label(i.device_id),i.vehicle_id,i.vehicle_name,i.trip_id,
+            i.opened_at,i.last_valid_at,i.acknowledged_at,i.acknowledged_by,i.closed_at,i.closed_reason
+            """,(row,n)-> new Incident(row.getObject(1,UUID.class),row.getString(2),row.getString(3),row.getString(4),
+                row.getString(5),row.getObject(6,UUID.class),row.getObject(7,OffsetDateTime.class),
+                row.getObject(8,OffsetDateTime.class),row.getObject(9,OffsetDateTime.class),row.getString(10),
+                row.getObject(11,OffsetDateTime.class),row.getString(12)),i->new AlertPages.Cursor(i.openedAt(),i.id()));
     }
 
     @GetMapping("/rules")

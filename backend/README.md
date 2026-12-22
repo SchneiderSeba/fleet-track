@@ -217,3 +217,5 @@ y, para el historial, los dispositivos cuando se conoce el alcance. No
 contiene posiciones ni resultados. Las sesiones siguen verificándose por
 lote cada 3,5 s y se invalidan cuando caducan o se revocan. Un ping del
 protocolo mantiene viva la conexión inactiva.
+
+**Paginación de alertas (V30).** Los endpoints existentes `GET /api/admin/alerts` y `GET /api/admin/alerts/inventory` se conservan para clientes antiguos. Los nuevos endpoints `/page` de ambos admiten `status=all|open|closed`, `limit=1..100` (25 por defecto) y un cursor compuesto `beforeAt` + `beforeId`. Devuelven `{items,next,openCount}`: el filtro es anterior al límite, el orden cronológico descendente con UUID desempata sin truncar fechas y el total de abiertas es independiente del filtro y de la página. Ambos resultados comparten una lectura consistente y se limitan a la organización autenticada. V30 agrega índices de paginación sin cambiar registros históricos.

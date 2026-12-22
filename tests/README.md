@@ -170,3 +170,5 @@ y la compatibilidad del protocolo.
 `FLEET_TEST_TRIP_PAGING=1 FLEET_TEST_COMPOSE=1 FLEET_TEST_CROSS_ORG=1 python3 tests/integration/trip_pages.py` verifica cursores de despacho, empates, filtros, viajes activos, revisiones y aislamiento sobre una base **desechable** en modo demo. Imprime bytes sin compresión y el percentil 95 local para 360 viajes de 30 días y una ruta de 600 puntos; no es una medición de producción.
 
 Las pruebas de jornadas comparan las claves del resumen, listado compatible, cursor, cierre e historial de correcciones. `npm run test:work-hours` verifica las rutas y payloads de la interfaz, el detalle bajo demanda y los formularios separados.
+
+`alert-pages` en CI utiliza una base descartable con los evaluadores suspendidos temporalmente y 205 alertas abiertas y tres cerradas de cada tipo con fechas empatadas. Comprueba los filtros previos al límite, conteo independiente, navegación sin repetición, precisión del cursor, acceso de otra organización y rechazo de parámetros/rol incorrectos; se conservan los endpoints de 200 registros. `node --test tests/alert-pages.test.mjs` en frontend valida los parámetros de consulta y estados de contadores.

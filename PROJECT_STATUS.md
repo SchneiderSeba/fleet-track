@@ -41,6 +41,11 @@ Estado · Implementación inicial y pruebas de integración
 - Se aprovisionó el [proyecto de Railway](https://railway.com/project/8312375c-3b03-44f0-a44b-607ef632512b) con siete servicios y volúmenes separados. Se verificó en el navegador la pantalla HTTPS de [Driver GPS](https://frontend-production-6f9f1183.up.railway.app/driver).
 - Se verificó en Railway la revisión `554336f` con los siete servicios activos. La prueba HTTPS registró un dispositivo, guardó una lectura ficticia en PostgreSQL mediante Traccar y comprobó que reenviarla mantenía una sola posición.
 
+## Paginación de movimientos de inventario · 23 de diciembre de 2026
+
+- V32 agrega un índice por organización, ubicación e ID. El nuevo listado aplica el filtro de ubicación en el servidor, con páginas de 25 movimientos; conserva la API anterior. La interfaz incluye navegación y recuperación de errores.
+- Verificado localmente con Java 21, Spring Boot, PostgreSQL 17/PostGIS y Redis descartables: 58 movimientos antiguos de una ubicación ocultos bajo 120 más recientes, páginas sin solapamiento, inserción durante la navegación, permisos y snapshot anterior. Compilación de frontend y backend, pruebas de consulta/estado y navegación en Chromium con API sintética aprobadas. Se añadió CI dedicada; producción sin cambios.
+
 ## Ficha del empleado y administración de flota (punto 4)
 
 - Administración: ficha del conductor, licencias, permisos, vencimientos y documentos privados; matrícula, marca y modelo de vehículos, con asignación de flota, conductor y dispositivo.

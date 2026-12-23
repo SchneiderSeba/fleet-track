@@ -37,8 +37,40 @@ class Inventory {
     record Snapshot(List<Item> items,List<Location> locations,List<Balance> balances,List<Movement> movements,
                     List<Vehicle> vehicles,List<VehicleCost> vehicleCosts) {}
 
+    record MovementPage(List<Movement> items,String nextBeforeId) {}
+
+    @GetMapping("/movements/page")
+    MovementPage movementPage(@AuthenticationPrincipal Jwt jwt,
+                              @RequestParam(required=false) Long locationId,
+                              @RequestParam(required=false) Long beforeId,
+                              @RequestParam(defaultValue="25") int limit) {
+        String org=org(jwt);
+        if (limit<1 || limit>100 || locationId!=null && locationId<=0 || beforeId!=null && beforeId<=0)
+            throw problem(HttpStatus.BAD_REQUEST,"Invalid movement history page.");
+        var args=new java.util.ArrayList<Object>();
+        args.add(org);
+        // Only fixed SQL clauses are concatenated; all request values are bound.
+        String sql="""
+            SELECT id,item_id,location_id,vehicle_id,delta,balance_after,kind,actor,reason,unit_cost,changed_at
+            FROM inventory_movements WHERE organization_id=?
+            """;
+        if (locationId!=null) { sql+=" AND location_id=?"; args.add(locationId); }
+        if (beforeId!=null) { sql+=" AND id<?"; args.add(beforeId); }
+        args.add(limit+1);
+        var rows=db.query(sql+" ORDER BY id DESC LIMIT ?",Inventory::movement,args.toArray());
+        var page=rows.subList(0,Math.min(rows.size(),limit));
+        // A decimal string preserves the bigint cursor even in JavaScript clients.
+        return new MovementPage(page,rows.size()>limit ? Long.toString(page.getLast().id()) : null);
+    }
+
+    private static Movement movement(java.sql.ResultSet r,int n) throws java.sql.SQLException {
+        return new Movement(r.getLong(1),r.getLong(2),r.getLong(3),r.getString(4),r.getBigDecimal(5),
+            r.getBigDecimal(6),r.getString(7),r.getString(8),r.getString(9),r.getBigDecimal(10),
+            r.getObject(11,OffsetDateTime.class));
+    }
+
     @GetMapping
-    Snapshot snapshot(@AuthenticationPrincipal Jwt jwt) {
+    Snapshot snapshot(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="true") boolean includeMovements) {
         String org=org(jwt);
         return new Snapshot(
             db.query("SELECT * FROM inventory_items WHERE organization_id=? ORDER BY name,id",
@@ -53,12 +85,10 @@ class Inventory {
                 SELECT item_id,location_id,quantity,avg_unit_cost FROM inventory_balances WHERE organization_id=?
                 AND quantity>0 ORDER BY item_id,location_id
                 """,(r,n)->new Balance(r.getLong(1),r.getLong(2),r.getBigDecimal(3),r.getBigDecimal(4)),org),
-            db.query("""
+            includeMovements ? db.query("""
                 SELECT id,item_id,location_id,vehicle_id,delta,balance_after,kind,actor,reason,unit_cost,changed_at
                 FROM inventory_movements WHERE organization_id=? ORDER BY id DESC LIMIT 100
-                """,(r,n)->new Movement(r.getLong(1),r.getLong(2),r.getLong(3),r.getString(4),r.getBigDecimal(5),
-                    r.getBigDecimal(6),r.getString(7),r.getString(8),r.getString(9),r.getBigDecimal(10),
-                    r.getObject(11,OffsetDateTime.class)),org),
+                """,Inventory::movement,org) : List.of(),
             db.query("""
                 SELECT id,name FROM vehicles WHERE organization_id=? AND id NOT LIKE 'phone-%'
                 AND NOT EXISTS(SELECT 1 FROM simulator_slots s WHERE vehicles.organization_id='demo' AND s.device_id=vehicles.id)

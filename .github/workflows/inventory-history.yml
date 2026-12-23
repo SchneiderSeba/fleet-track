@@ -1,0 +1,31 @@
+name: Inventory history CI
+on: [push, pull_request]
+jobs:
+  inventory-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: inventory-history-ci
+      FLEET_DEPLOYMENT_MODE: demo
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait --wait-timeout 240 backend
+      - name: Verify movement history pages on disposable demo data
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/inventory_history.sql
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" FLEET_TEST_INVENTORY_HISTORY=1 python3 tests/integration/inventory_history.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && node --test tests/inventory-history.test.mjs && npm run build
+        working-directory: frontend
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+      - name: Remove disposable services and volumes
+        if: always()
+        run: docker compose down --volumes

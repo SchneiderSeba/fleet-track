@@ -2,6 +2,7 @@ import { StockMovementForm } from "./StockMovementForm";
 import { type FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { InventoryHistory } from "./InventoryHistory";
 
 type Item={id:number;sku:string;name:string;unit:string;minimumStock:number;serialized:boolean};
 type Location={id:number;name:string;vehicleId:string|null};
@@ -9,21 +10,16 @@ type Vehicle={id:string;name:string};
 type Snapshot={
   items:Item[];locations:Location[];vehicles:Vehicle[];
   balances:{itemId:number;locationId:number;quantity:number;averageCost:number|null}[];
-  movements:{id:number;itemId:number;locationId:number;delta:number;balanceAfter:number;kind:string;
-    actor:string;reason:string;unitCost:number|null;changedAt:string}[];
   vehicleCosts:{vehicleId:string;knownCost:number;unpricedMovements:number}[];
 };
 
 const money=new Intl.NumberFormat(undefined,{style:"currency",currency:"EUR"});
 const units=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
-const actionLabels:Record<string,string>={ENTRY:"Stock entry",CONSUME:"Consumption",ADJUST:"Stock count",
-  TRANSFER_IN:"Transfer in",TRANSFER_OUT:"Transfer out",PURCHASE:"Purchase receipt",
-  EQUIPMENT_IN:"Equipment in",EQUIPMENT_OUT:"Equipment out"};
 
 export function InventoryStock({token,scope}:{token:string;scope:string}) {
   const client=useQueryClient();
   const key=["fleet-inventory",token];
-  const query=useQuery({queryKey:key,queryFn:()=>api<Snapshot>("/admin/inventory",token)});
+  const query=useQuery({queryKey:key,queryFn:()=>api<Snapshot>("/admin/inventory?includeMovements=false",token)});
   const [edit,setEdit]=useState<Item|null>(null);
   const [locKind,setLocKind]=useState("depot");
   const [filter,setFilter]=useState("");
@@ -48,8 +44,7 @@ export function InventoryStock({token,scope}:{token:string;scope:string}) {
     {query.isError ? <><p className="error" role="alert">{query.error.message}</p><button onClick={()=>void query.refetch()}>Retry</button></>
       : <p role="status">Loading inventory…</p>}
   </section>;
-  const {items,locations,balances,movements,vehicles,vehicleCosts}=query.data;
-  const byItem=new Map(items.map(item=>[item.id,item]));
+  const {items,locations,balances,vehicles,vehicleCosts}=query.data;
   const byLocation=new Map(locations.map(location=>[location.id,location]));
   const listed=items.filter(item=>`${item.name} ${item.sku}`.toLowerCase().includes(search.trim().toLowerCase()));
   const availableVehicles=vehicles.filter(vehicle=>!locations.some(location=>location.vehicleId===vehicle.id));
@@ -130,16 +125,6 @@ export function InventoryStock({token,scope}:{token:string;scope:string}) {
           <p>Consumption from a vehicle stock location will appear here.</p>}
       </div>
     </section>
-    <section className="panel">
-      <header className="panel-head"><strong>Movement history</strong><span>Latest 100 records</span></header>
-      <div className="inventory-body">
-        {!movements.length ? <p>No movements recorded yet.</p> : <ul className="inventory-history">{movements
-          .filter(m=>!filter||m.locationId===Number(filter)).map(m=><li key={m.id}>
-          <strong>{actionLabels[m.kind]??m.kind} · {byItem.get(m.itemId)?.name} · {m.delta>0?"+":""}{units.format(m.delta)}</strong>
-          <span>{byLocation.get(m.locationId)?.name} · balance {units.format(m.balanceAfter)} · {new Date(m.changedAt).toLocaleString()}</span>
-          <span>{m.actor} · {m.reason}{m.unitCost!=null ? ` · ${money.format(m.unitCost)} per unit` : ""}</span>
-        </li>)}</ul>}
-      </div>
-    </section>
+    <InventoryHistory key={token+":"+filter} token={token} location={filter} items={items} locations={locations}/>
   </div>;
 }

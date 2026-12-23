@@ -121,6 +121,17 @@ class Inventory {
         } catch (DuplicateKeyException e) { throw problem(HttpStatus.CONFLICT,"This depot or vehicle already has a location."); }
     }
 
+    // A distinct route keeps a new frontend safe during a rolling deployment:
+    // an old backend responds 404 instead of silently ignoring operationId.
+    @PostMapping("/movements/idempotent")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    void moveIdempotent(@AuthenticationPrincipal Jwt jwt,@RequestBody MovementInput input) {
+        org(jwt);
+        if (input.operationId()==null) throw problem(HttpStatus.BAD_REQUEST,"A movement request ID is required.");
+        move(jwt,input);
+    }
+
     @PostMapping("/movements")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional(isolation=Isolation.READ_COMMITTED)

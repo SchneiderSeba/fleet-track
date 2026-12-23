@@ -6,7 +6,8 @@ from uuid import uuid4
 from phone_gps import api, expect_status, EMAIL, PASSWORD, DRIVER_EMAIL, DRIVER_PASSWORD
 
 BASE = "/admin/inventory"
-MOVE = BASE + "/movements"
+MOVE = BASE + "/movements/idempotent"
+LEGACY = BASE + "/movements"
 
 
 def check():
@@ -80,7 +81,11 @@ def check():
     # Requests lacking operationId still work for existing clients.
     legacy = draft("ENTRY", 1)
     legacy.pop("operationId")
-    api(MOVE, legacy, root)
+    expect_status(400, MOVE, legacy, root)
+    api(LEGACY, legacy, root)
+    assert balances() == {depot: 5, target: 3} and len(ledger()) == 8
+    # The same operation may also be confirmed via the earlier route when a key is supplied.
+    api(LEGACY, entry, root)
     assert balances() == {depot: 5, target: 3} and len(ledger()) == 8
     print("Inventory idempotency: lost acknowledgement, concurrent duplicate transfer/consumption/count, "
           "payload mismatch, organization isolation, rollback and legacy API OK")

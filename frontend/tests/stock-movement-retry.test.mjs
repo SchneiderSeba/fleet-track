@@ -6,7 +6,7 @@ import {createServer} from "vite";
 
 const server=await createServer({server:{middlewareMode:true,ws:false},appType:"custom",optimizeDeps:{noDiscovery:true,include:[]}});
 after(()=>server.close());
-const {pendingMovement,rememberMovement}=await server.ssrLoadModule("/src/inventoryMovementDraft.ts");
+const {pendingMovement,rememberMovement,movementRejected}=await server.ssrLoadModule("/src/inventoryMovementDraft.ts");
 const {StockMovementForm}=await server.ssrLoadModule("/src/StockMovementForm.tsx");
 
 test("stores the exact pending payload only for its own organization/account and clears on confirmation",()=>{
@@ -29,4 +29,14 @@ test("stores the exact pending payload only for its own organization/account and
   assert.equal(pendingMovement(scope),undefined);
   assert.equal(entries.size,0);
   delete globalThis.sessionStorage;
+});
+
+
+test("old backend or generic gateway errors cannot erase an uncertain movement",async()=>{
+  const {ApiError}=await server.ssrLoadModule("/src/api.ts");
+  assert.equal(movementRejected(new ApiError(404,"Request failed (404)")),false);
+  assert.equal(movementRejected(new ApiError(404,"Not Found")),false);
+  assert.equal(movementRejected(new ApiError(401,"Sign-in required. Check your credentials.")),false);
+  assert.equal(movementRejected(new ApiError(409,"This movement request ID was already used with a different payload or account.")),false);
+  assert.equal(movementRejected(new ApiError(409,"Not enough stock at this location.")),true);
 });

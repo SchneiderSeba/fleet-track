@@ -1,6 +1,6 @@
 import { type FormEvent, useRef, useState } from "react";
-import { api, ApiError } from "./api";
-import { pendingMovement, rememberMovement, type MovementDraft } from "./inventoryMovementDraft";
+import { api } from "./api";
+import { pendingMovement, rememberMovement, movementRejected, type MovementDraft } from "./inventoryMovementDraft";
 
 type Item={id:number;sku:string;name:string;serialized:boolean};
 type Location={id:number;name:string};
@@ -22,7 +22,7 @@ export function StockMovementForm({token,scope,items,locations,busy,setBusy,setF
     rememberMovement(scope,draft);setPending(draft);setLastRejected(undefined);
     setBusy("Stock movement");setFeedback(undefined);
     try {
-      await api("/admin/inventory/movements",token,{method:"POST",body:JSON.stringify(draft)});
+      await api("/admin/inventory/movements/idempotent",token,{method:"POST",body:JSON.stringify(draft)});
       rememberMovement(scope,null);setPending(undefined);setOperation("ENTRY");
       setFeedback({error:false,message:"Stock movement saved."});
       // Refresh failures must not convert a confirmed 204 into an uncertain write.
@@ -30,8 +30,7 @@ export function StockMovementForm({token,scope,items,locations,busy,setBusy,setF
     } catch (error) {
       // Business validation after the server's claim is definitive. Authentication,
       // transport and server failures cannot prove whether the earlier write committed.
-      const rejected=error instanceof ApiError && [400,404,409].includes(error.status)
-        && !error.message.includes("request ID was already used");
+      const rejected=movementRejected(error);
       if (rejected) {
         rememberMovement(scope,null);setPending(undefined);setLastRejected(draft);setOperation(draft.kind);
       }

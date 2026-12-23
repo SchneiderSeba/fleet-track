@@ -182,3 +182,5 @@ conexión WebSocket y las consultas del panel viven en hooks separados.
 La estructura no cambia rutas, diseño ni permisos.
 
 **Alertas operativas y de inventario.** El filtro compartido consulta el servidor, con navegación independiente de 25 incidentes por lista (primera, anterior y siguiente). Cambiar de filtro reinicia ambas listas. Las alertas se ordenan por fecha de apertura descendente, incluso al ver todos los estados. El total de abiertas no depende de la página filtrada. Las consultas se actualizan cada cinco segundos solo con la vista montada y el navegador enfocado; un fallo marca el último total confirmado como desactualizado o indica que no está disponible, con botón de reintento. Los controles de reconocimiento y umbrales permanecen.
+
+**Inventory → Movement history.** La selección Location se envía al servidor antes de paginar. Se consultan 25 movimientos usando un cursor por ID, con First/Previous/Next; cambiar ubicación o cuenta vuelve a la primera página. Los fallos de lectura muestran un estado explícito y Retry, no un historial vacío. Guardar un movimiento actualiza las consultas del stock y las páginas de historial.

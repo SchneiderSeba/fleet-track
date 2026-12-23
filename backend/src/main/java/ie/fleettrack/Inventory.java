@@ -3,6 +3,7 @@ package ie.fleettrack;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -10,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,7 +26,7 @@ class Inventory {
     record ItemInput(String sku,String name,String unit,BigDecimal minimumStock,boolean serialized) {}
     record LocationInput(String name,String vehicleId) {}
     record MovementInput(Long itemId,Long locationId,Long destinationId,String kind,BigDecimal quantity,
-                         BigDecimal unitCost,String reason) {}
+                         BigDecimal unitCost,String reason,UUID operationId) {}
     record Item(long id,String sku,String name,String unit,BigDecimal minimumStock,boolean serialized) {}
     record Location(long id,String name,String vehicleId) {}
     record Balance(long itemId,long locationId,BigDecimal quantity,BigDecimal averageCost) {}
@@ -121,7 +123,7 @@ class Inventory {
 
     @PostMapping("/movements")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     void move(@AuthenticationPrincipal Jwt jwt,@RequestBody MovementInput input) {
         String org=org(jwt);
         long item=id(input.itemId()), location=id(input.locationId());
@@ -132,6 +134,11 @@ class Inventory {
             quantity.signum()==0 && !kind.equals("ADJUST"))
             throw problem(HttpStatus.BAD_REQUEST,"Choose a movement and enter a positive quantity.");
         String actor=jwt.getSubject();
+        // Claim the request before changing any balances. A conflicting INSERT
+        // waits for the winning transaction; a subsequent statement at READ
+        // COMMITTED can see its committed payload. Rollback also removes the claim.
+        if (input.operationId()!=null && !claimMovement(org,((Number)jwt.getClaims().get("uid")).longValue(),input,item,location,reason,quantity,kind))
+            return; // identical successful operation: same 204, no ledger writes
         if (kind.equals("TRANSFER")) {
             long target=id(input.destinationId());
             if (target==location) throw problem(HttpStatus.BAD_REQUEST,"Choose a different destination.");
@@ -163,6 +170,25 @@ class Inventory {
             change(org,item,location,kind.equals("CONSUME") ? quantity.negate() : quantity,kind,actor,reason,
                 kind.equals("ENTRY") && input.unitCost()!=null ? amount(input.unitCost(),8) : null);
         }
+    }
+
+    private boolean claimMovement(String org,long account,MovementInput input,long item,long location,
+                                  String reason,BigDecimal quantity,String kind) {
+        BigDecimal cost=input.unitCost()==null ? null : amount(input.unitCost(),8);
+        var operation=input.operationId();
+        int claimed=db.update("""
+            INSERT INTO inventory_movement_requests(organization_id,operation_id,account_id,item_id,location_id,
+                destination_id,kind,quantity,unit_cost,reason)
+            VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING
+            """,org,operation,account,item,location,input.destinationId(),kind,quantity,cost,reason);
+        if (claimed==1) return true;
+        boolean same=Boolean.TRUE.equals(db.queryForObject("""
+            SELECT account_id=? AND item_id=? AND location_id=? AND destination_id IS NOT DISTINCT FROM CAST(? AS bigint)
+                AND kind=? AND quantity=? AND unit_cost IS NOT DISTINCT FROM CAST(? AS numeric) AND reason=?
+            FROM inventory_movement_requests WHERE organization_id=? AND operation_id=?
+            """,Boolean.class,account,item,location,input.destinationId(),kind,quantity,cost,reason,org,operation));
+        if (!same) throw problem(HttpStatus.CONFLICT,"This movement request ID was already used with a different payload or account.");
+        return false;
     }
 
     private void change(String org,long item,long location,BigDecimal delta,String kind,String actor,String reason,BigDecimal cost) {

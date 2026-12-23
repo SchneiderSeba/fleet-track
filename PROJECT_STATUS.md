@@ -8,6 +8,11 @@ Estado · Implementación inicial y pruebas de integración
 
 - El job `fleet-live` separa la comprobación de paneles inactivos del reinicio y la ingesta de las pruebas GPS. Usa su propia pila descartable y una segunda organización sin telemetría previa. Distingue fallos de arranque, semilla y WebSocket; conserva la comprobación estricta de silencio y agrupamiento. Ver [pruebas](tests/README.md). No cambia servicios ni datos de producción.
 
+## Reintentos de movimientos de inventario · 23 de diciembre de 2026
+
+- V31 y Stock: una operación UUID conserva una sola confirmación transaccional por organización y cuenta, incluidas las transferencias de dos apuntes. Al perder la respuesta, el formulario conserva la solicitud exacta en la misma pestaña para reintentar sin duplicar.
+- Verificado: compilación y pruebas de Maven, TypeScript/Vite y regresión de persistencia del borrador; API HTTP real sobre PostgreSQL 17/PostGIS y Redis descartables, incluyendo saldo, concurrencia, aislamiento, rechazo de contenido diferente, reversión y compatibilidad. Sin producción.
+
 ## Completado
 
 - Revisión MVP, sección 3, opción 1: Work hours carga 25 jornadas por página y consulta los detalles al abrirlos. Verificado en PostgreSQL 17/PostGIS con 205 jornadas, paginación con fechas idénticas y permisos entre organizaciones. Pruebas JVM verifican una consulta de negocio por página y tres en la API de compatibilidad para 200 jornadas. Compilación de frontend y backend aprobada. Sin desplegar.

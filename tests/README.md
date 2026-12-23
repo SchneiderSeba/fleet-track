@@ -96,6 +96,7 @@ Usá una base descartable. Cargá las cuentas de prueba de otra organización y 
 ```sh
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql
 FLEET_TEST_INVENTORY=1 python3 tests/integration/inventory.py
+FLEET_TEST_INVENTORY=1 python3 tests/integration/inventory_idempotency.py
 FLEET_TEST_INVENTORY=1 python3 tests/integration/equipment.py
 FLEET_TEST_INVENTORY=1 python3 tests/integration/purchasing.py
 ```

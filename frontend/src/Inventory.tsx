@@ -1,3 +1,4 @@
+import { StockMovementForm } from "./StockMovementForm";
 import { type FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
@@ -19,12 +20,11 @@ const actionLabels:Record<string,string>={ENTRY:"Stock entry",CONSUME:"Consumpti
   TRANSFER_IN:"Transfer in",TRANSFER_OUT:"Transfer out",PURCHASE:"Purchase receipt",
   EQUIPMENT_IN:"Equipment in",EQUIPMENT_OUT:"Equipment out"};
 
-export function InventoryStock({token}:{token:string}) {
+export function InventoryStock({token,scope}:{token:string;scope:string}) {
   const client=useQueryClient();
   const key=["fleet-inventory",token];
   const query=useQuery({queryKey:key,queryFn:()=>api<Snapshot>("/admin/inventory",token)});
   const [edit,setEdit]=useState<Item|null>(null);
-  const [operation,setOperation]=useState("ENTRY");
   const [locKind,setLocKind]=useState("depot");
   const [filter,setFilter]=useState("");
   const [search,setSearch]=useState("");
@@ -53,7 +53,6 @@ export function InventoryStock({token}:{token:string}) {
   const byLocation=new Map(locations.map(location=>[location.id,location]));
   const listed=items.filter(item=>`${item.name} ${item.sku}`.toLowerCase().includes(search.trim().toLowerCase()));
   const availableVehicles=vehicles.filter(vehicle=>!locations.some(location=>location.vehicleId===vehicle.id));
-  const nonSerialized=items.filter(item=>!item.serialized);
   return <div className="inventory-layout">
     <section className="panel">
       <header className="panel-head"><strong>Stock by location</strong><span>{items.length} catalog items · {locations.length} locations</span></header>
@@ -120,32 +119,8 @@ export function InventoryStock({token}:{token:string}) {
         </form>
       </section>
     </div>
-    <section className="panel">
-      <header className="panel-head"><strong>Record a stock movement</strong></header>
-      <form className="inventory-body inventory-form" onSubmit={e=>void submit(e,"Stock movement","movements",data=>({
-        kind:operation,itemId:Number(data.get("item")),locationId:Number(data.get("location")),
-        destinationId:data.has("destination")?Number(data.get("destination")):null,quantity:Number(data.get("quantity")),
-        unitCost:data.get("cost")?Number(data.get("cost")):null,reason:data.get("reason"),
-      }))}>
-        {(!nonSerialized.length || !locations.length) && <p>Add a bulk stock item and a location first. For serialized items, use Equipment.</p>}
-        <div className="inventory-grid">
-          <label>Movement type<select value={operation} onChange={e=>setOperation(e.target.value)}>
-            <option value="ENTRY">Stock entry</option><option value="TRANSFER">Transfer</option>
-            <option value="CONSUME">Consumption</option><option value="ADJUST">Stock count</option>
-          </select></label>
-          <label>Item<select name="item" required defaultValue=""><option value="">Choose an item</option>
-            {nonSerialized.map(item=><option key={item.id} value={item.id}>{item.name} ({item.sku})</option>)}</select></label>
-          <label>{operation==="TRANSFER"?"From location":"Location"}<select name="location" required defaultValue="">
-            <option value="">Choose a location</option>{locations.map(loc=><option key={loc.id} value={loc.id}>{loc.name}</option>)}</select></label>
-          {operation==="TRANSFER" && <label>To location<select name="destination" required defaultValue="">
-            <option value="">Choose a destination</option>{locations.map(loc=><option key={loc.id} value={loc.id}>{loc.name}</option>)}</select></label>}
-          <label>{operation==="ADJUST"?"Counted quantity":"Quantity"}<input name="quantity" type="number" required step=".001" min={operation==="ADJUST"?"0":".001"}/></label>
-          {(operation==="ENTRY"||operation==="ADJUST")&&<label>Unit cost in EUR (optional)<input name="cost" type="number" step=".0001" min="0"/></label>}
-          <label>Reason or reference<input name="reason" required maxLength={300}/></label>
-        </div>
-        <button className="primary" disabled={!!busy || !nonSerialized.length || !locations.length}>Save movement</button>
-      </form>
-    </section>
+    <StockMovementForm key={scope} token={token} scope={scope} items={items} locations={locations}
+      busy={busy} setBusy={setBusy} setFeedback={setFeedback} refresh={()=>client.invalidateQueries({queryKey:key})}/>
     <section className="panel">
       <header className="panel-head"><strong>Vehicle consumption costs</strong><span>Recorded inventory usage · all time</span></header>
       <div className="inventory-body">

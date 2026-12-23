@@ -1,0 +1,33 @@
+name: Inventory movement idempotency
+on: [push, pull_request]
+jobs:
+  stock-movement-retries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: stock-movement-retry-ci
+      FLEET_DEPLOYMENT_MODE: demo
+      FLEET_TEST_INVENTORY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && node --test tests/stock-movement-retry.test.mjs && npm run build
+        working-directory: frontend
+      - run: docker compose up --build -d --wait --wait-timeout 240 backend
+      - name: Verify stock ledger and idempotent writes
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/fleet_live.sql
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/inventory.py
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/inventory_idempotency.py
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+      - name: Remove disposable services and volumes
+        if: always()
+        run: docker compose down --volumes

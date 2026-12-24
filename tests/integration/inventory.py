@@ -18,6 +18,13 @@ def check():
     expect_status(401, path)
     expect_status(403, path, token=driver)
     item = api(path+"/items", {"sku": label, "name": label, "unit": "each", "minimumStock": 3}, root)
+    edit_path = path+f"/items/{item}"
+    initial = {"sku": label, "name": label, "unit": "each", "minimumStock": 3}
+    expect_status(409, edit_path, {**initial, "unit": "box", "name": "must not save"}, root, "PUT")
+    assert next(i for i in api(path,token=root)["items"] if i["id"]==item)["name"] == label
+    updated = {**initial, "name": label+" renamed", "minimumStock": 4}
+    api(edit_path, updated, root, method="PUT")
+    assert next(i for i in api(path,token=root)["items"] if i["id"]==item)["minimumStock"] == 4
     depot = api(path+"/locations", {"name": label}, root)
     api("/admin/vehicles/"+label, {"name": label}, root, method="PUT")
     van = api(path+"/locations", {"vehicleId": label}, root)
@@ -39,6 +46,15 @@ def check():
         return api(path+"/movements", data, root)
 
     add(movement("ENTRY", 10, unitCost=2.5))
+    supplier = api("/admin/purchasing/suppliers", {"name": label}, root)
+    purchase = api("/admin/purchasing/orders", {"supplierId":supplier, "itemId":item, "locationId":depot,
+        "quantity":2, "unitCost":3, "expectedDate":"2030-01-02"}, root)
+    before = api(path, token=root)
+    expect_status(409, edit_path, {**updated, "unit": "box"}, root, "PUT")
+    assert next(o for o in api("/admin/purchasing/orders",token=root) if o["id"]==purchase)["unit"] == "each"
+    after = api(path, token=root)
+    for field in ("items", "balances", "movements"):
+        assert before[field] == after[field], field
     add(movement("TRANSFER", 3, destinationId=van))
     assert quantities() == {depot:7, van:3}
     expect_status(409, path+"/movements", movement("TRANSFER", 8, destinationId=van), root)
@@ -59,6 +75,8 @@ def check():
     assert cost["knownCost"] == 5 and not cost["unpricedMovements"]
     add(movement("ADJUST", 0))
     assert quantities() == {van:1}
+    expect_status(409, edit_path, {**updated, "unit": "litre"}, root, "PUT")
+    assert next(i for i in api(path,token=root)["items"] if i["id"]==item)["unit"] == "each"
     ledger = [m for m in api(path,token=root)["movements"] if m["itemId"]==item]
     assert len(ledger)==5 and all(m["actor"]==EMAIL and m["reason"] for m in ledger)
     print("Inventory: tenant isolation, atomic transfer, concurrent balance checks and vehicle costing OK")

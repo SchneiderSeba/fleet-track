@@ -35,6 +35,10 @@ def check():
             "unitCost":"3.1250","expectedDate":"2030-01-02"}
     expect_status(404, prefix+"/orders", body, other)
     order = api(prefix+"/orders", body, root)
+    expect_status(409, f"/admin/inventory/items/{item}", {
+        "sku": label, "name": label, "unit": "box", "minimumStock": 8
+    }, root, "PUT")
+    assert next(o for o in api(prefix+"/orders",token=root) if o["id"]==order)["unit"] == "ea"
     path = prefix+f"/orders/{order}/receipts"
     first = {"operationId":str(uuid4()),"quantity":"6.000"}
     expect_status(403, path, first, driver)

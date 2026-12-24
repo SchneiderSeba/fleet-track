@@ -83,15 +83,16 @@ export function InventoryStock({token,scope}:{token:string;scope:string}) {
         <header className="panel-head"><strong>{edit?"Edit catalog item":"New catalog item"}</strong></header>
         <form className="inventory-body inventory-form" key={edit?.id??"new"} onSubmit={e=>void submit(e,"Catalog item",
           edit?`items/${edit.id}`:"items",data=>({
-            sku:data.get("sku"),name:data.get("name"),unit:data.get("unit"),
+            sku:data.get("sku"),name:data.get("name"),unit:edit?.unit??data.get("unit"),
             minimumStock:Number(data.get("minimum")),serialized:edit?.serialized??data.has("serialized"),
           }),edit?"PUT":"POST",()=>setEdit(null))}>
           <div className="inventory-grid">
             <label>SKU<input required maxLength={48} name="sku" defaultValue={edit?.sku}/></label>
             <label>Item name<input required maxLength={120} name="name" defaultValue={edit?.name}/></label>
-            <label>Unit of measure<input required maxLength={24} name="unit" placeholder="each, litre, box…" defaultValue={edit?.unit}/></label>
+            <label>Unit of measure<input required maxLength={24} name="unit" placeholder="each, litre, box…" defaultValue={edit?.unit} readOnly={!!edit} aria-describedby={edit?"inventory-unit-help":undefined}/></label>
             <label>Minimum stock<input type="number" step={edit?.serialized?1:.001} min="0" required name="minimum" defaultValue={edit?.minimumStock??0}/></label>
           </div>
+          {edit && <p id="inventory-unit-help">The unit of measure is fixed at creation to preserve stock and purchase history. Create a new item for a different unit.</p>}
           {edit ? <p>{edit.serialized?"Tracked by serial number":"Tracked by quantity"}</p> :
             <label className="inventory-check"><input type="checkbox" name="serialized"/> Track individual serial numbers</label>}
           <div className="inventory-actions"><button className="primary" disabled={!!busy}>{edit?"Save changes":"Add item"}</button>

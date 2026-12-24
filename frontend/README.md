@@ -124,6 +124,8 @@ se actualizan cada cinco segundos y no envían notificaciones externas.
 
 ## Inventario, equipos y compras
 
+En Stock, la unidad de medida se introduce solamente al crear un artículo. Al editar es de solo lectura y se conserva en el formulario; si se necesita otra unidad, se crea otro artículo para mantener coherentes el saldo, los movimientos y los pedidos previos.
+
 El panel **Inventory** del administrador tiene tres pestañas: **Stock** para catálogo, ubicaciones, movimientos y coste de consumo de vehículos; **Equipment** para registrar y asignar series; y **Purchasing** para proveedores, pedidos y recepciones parciales. Tras un error de red, reintentar una misma recepción en la misma pestaña conserva su identificador.
 
 En **Stock** cada movimiento obtiene su propio UUID antes de enviarse; si falta confirmación, se conserva su contenido exacto por organización y cuenta durante la sesión de la pestaña (memoria como alternativa), incluso al cambiar de sección o recargar si el navegador permite almacenamiento. Se muestra **Retry movement confirmation** y no se admite otro movimiento desde ese formulario hasta resolver el anterior. Un 204 confirma el movimiento; fallos de red, autorización o servidor no se interpretan como éxito. La ruta nueva exige el UUID: un backend antiguo o un 404 genérico no elimina el borrador ni permite una escritura sin esa protección. No hay escritura automática sin conexión.

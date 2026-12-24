@@ -134,6 +134,8 @@ del simulador retirados, fuera del número configurado o con la simulación paus
 
 ## Inventario (puntos 17–19)
 
+La unidad de medida de cada artículo se asigna al crearlo y es inmutable incluso sin existencias: `PUT /api/admin/inventory/items/{id}` rechaza un cambio con 409, conserva los demás campos editables y no modifica saldos, pedidos ni movimientos. V33 protege la misma regla en PostgreSQL mediante un trigger, sin reescribir datos.
+
 `/api/admin/inventory` consulta catálogo, ubicaciones, saldos, los últimos 100 movimientos y coste de consumo por vehículo. Los POST a `/items`, `/locations` y `/movements` validan el ámbito de la organización; `PUT /items/{id}` actualiza catálogo y mínimo sin convertir equipos serializados a granel. El recuento recibe la cantidad física absoluta y calcula el ajuste dentro de la transacción.
 
 **Reintentos de movimientos (V31).** El POST a `/api/admin/inventory/movements` admite `operationId` UUID. Clave única por organización, ligada al usuario y al contenido normalizado; la misma operación confirmada devuelve nuevamente 204, sin crear más registros ni alterar saldos. Un contenido distinto con la misma clave devuelve 409. La reserva de clave, todos los apuntes y el saldo se confirman juntos; los errores revierten todo. El nuevo endpoint `POST /api/admin/inventory/movements/idempotent` exige la clave y es el usado por el frontend; un backend antiguo no reconoce la ruta y no registra el movimiento. Los clientes anteriores sin clave siguen funcionando por `/movements` pero no reciben esta garantía. No se alteran movimientos históricos.

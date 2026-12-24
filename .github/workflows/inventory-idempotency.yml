@@ -21,6 +21,7 @@ jobs:
       - name: Verify stock ledger and idempotent writes
         run: |
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/fleet_live.sql
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/inventory_unit.sql
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/inventory.py

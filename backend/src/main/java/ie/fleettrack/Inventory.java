@@ -123,10 +123,15 @@ class Inventory {
     void editItem(@AuthenticationPrincipal Jwt jwt,@PathVariable long id,@RequestBody ItemInput input) {
         String org=org(jwt);
         try {
-            if (db.update("""
-                UPDATE inventory_items SET sku=?,name=?,unit=?,minimum_stock=? WHERE organization_id=? AND id=?
-                """,label(input.sku(),48),label(input.name(),120),label(input.unit(),24),amount(input.minimumStock(),3),org,id)==0)
-                throw problem(HttpStatus.NOT_FOUND,"Inventory item not found.");
+            String existingUnit=db.query("""
+                SELECT unit FROM inventory_items WHERE organization_id=? AND id=? FOR UPDATE
+                """,(r,n)->r.getString(1),org,id).stream().findFirst()
+                .orElseThrow(()->problem(HttpStatus.NOT_FOUND,"Inventory item not found."));
+            if (!existingUnit.equals(label(input.unit(),24)))
+                throw problem(HttpStatus.CONFLICT,"The unit of measure is fixed when an item is created. Create a new item for another unit.");
+            db.update("""
+                UPDATE inventory_items SET sku=?,name=?,minimum_stock=? WHERE organization_id=? AND id=?
+                """,label(input.sku(),48),label(input.name(),120),amount(input.minimumStock(),3),org,id);
             tracking.audit(jwt,"inventory:item:edit:"+id);
         } catch (DuplicateKeyException e) { throw problem(HttpStatus.CONFLICT,"That SKU is already in use."); }
     }

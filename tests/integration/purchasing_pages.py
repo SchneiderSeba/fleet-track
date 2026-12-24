@@ -46,10 +46,10 @@ def check():
     completed = page(status="received")
     assert len(completed["items"]) == 12 and completed["totalCount"] == 12 and completed["nextBeforeId"] is None
     assert all(r["received"]==r["ordered"] for r in completed["items"])
-    filtered = page(status="pending",supplierId=alpha,from="2030-01-02",to="2030-01-02",search="PaGeD")
+    filtered = page(status="pending",supplierId=alpha,search="PaGeD",**{"from":"2030-01-02","to":"2030-01-02"})
     assert (filtered["totalCount"],filtered["pendingCount"],filtered["receivedCount"]) == (108,108,6)
     assert all(r["supplier"]=="Pages Alpha" and r["expectedDate"]=="2030-01-02" for r in filtered["items"])
-    assert page(status="pending",supplierId=beta,from="2030-01-02",to="2030-01-02")["totalCount"] == 0
+    assert page(status="pending",supplierId=beta,**{"from":"2030-01-02","to":"2030-01-02"})["totalCount"] == 0
     assert page(search="%")["totalCount"] == 0, "search must treat wildcards as literal text"
     assert page(search="Pages DEPOT")["totalCount"] == 227
     assert [r["id"] for r in page(search="#"+str(oldest))["items"]] == [oldest]

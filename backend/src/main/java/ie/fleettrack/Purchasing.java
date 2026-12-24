@@ -118,7 +118,7 @@ class Purchasing {
                 where+=" AND CAST(o.id AS text)=?";
                 args.add(term.substring(1));
             } else {
-                where+="""
+                where+=" "+"""
                     AND (CAST(o.id AS text)=? OR strpos(lower(s.name),lower(?))>0
                     OR strpos(lower(i.name),lower(?))>0 OR strpos(lower(i.sku),lower(?))>0
                     OR strpos(lower(l.name),lower(?))>0)

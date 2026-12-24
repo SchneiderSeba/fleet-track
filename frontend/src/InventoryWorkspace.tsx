@@ -13,6 +13,6 @@ export function InventoryWorkspace({token,scope}:{token:string;scope:string}) {
     )}</nav>
     {view==="Stock" && <InventoryStock token={token} scope={scope}/>}
     {view==="Equipment" && <EquipmentPanel token={token} admin/>}
-    {view==="Purchasing" && <PurchasingPanel token={token}/>}
+    {view==="Purchasing" && <PurchasingPanel key={scope} token={token} scope={scope}/>}
   </section>;
 }

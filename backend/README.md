@@ -142,7 +142,11 @@ La unidad de medida de cada artículo se asigna al crearlo y es inmutable inclus
 
 `/api/admin/equipment` registra series y entregas. `/api/phone/equipment` permite al conductor consultar sus entregas y confirmar recepción y devolución con condición, notas y evidencia opcional JPEG/PNG. Las fotos se normalizan y solo se descargan autenticadas, sin caché. Los equipos devueltos como dañados permanecen fuera del stock disponible.
 
-`/api/admin/purchasing` registra proveedores, pedidos de un artículo no serializado con precio unitario EUR y fecha prevista, y entregas parciales con una clave UUID estable por confirmación. No envía pedidos ni efectúa pagos. `/api/admin/alerts/inventory` consulta y reconoce alertas por existencias bajas. La reconciliación programada cierra el incidente al alcanzar el mínimo.
+`/api/admin/purchasing` registra proveedores, pedidos de un artículo no serializado con precio unitario EUR y fecha prevista, y entregas parciales con una clave UUID estable por confirmación.
+
+**Pedidos paginados (V34):** `GET /api/admin/purchasing/orders/page` acepta `status=all|pending|received`, `supplierId`, fechas previstas inclusivas `from`/`to` (ISO), `search` literal sin distinguir mayúsculas por SKU, artículo, proveedor, destino o número exacto `#123`, `limit=1..100` (25) y cursor exclusivo `beforeId`. Devuelve `{items,nextBeforeId,totalCount,pendingCount,receivedCount}`; los contadores por estado consideran los demás filtros y no dependen de la página. Orden por ID descendente y lectura consistente por organización. V34 añade índices sin modificar pedidos o recepciones anteriores. Se conserva el listado antiguo limitado para compatibilidad.
+
+No envía pedidos ni efectúa pagos. `/api/admin/alerts/inventory` consulta y reconoce alertas por existencias bajas. La reconciliación programada cierra el incidente al alcanzar el mínimo.
 
 El consumo desde una ubicación de vehículo conserva su coste medio ponderado si hay una valoración conocida. Los consumos sin precio se presentan como no valorados y no se agregan automáticamente a los costes de viaje.
 

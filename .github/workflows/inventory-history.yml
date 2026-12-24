@@ -16,12 +16,18 @@ jobs:
           backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" FLEET_TEST_INVENTORY_HISTORY=1 python3 tests/integration/inventory_history.py
+      - name: Verify purchasing filter and receipt pages
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/purchasing_pages.sql
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" FLEET_TEST_PURCHASING_PAGES=1 python3 tests/integration/purchasing_pages.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci && node --test tests/inventory-history.test.mjs && npm run build
+      - run: npm ci && node --test tests/inventory-history.test.mjs tests/purchasing-pages.test.mjs && npm run build
         working-directory: frontend
       - name: Show logs on failure
         if: failure()

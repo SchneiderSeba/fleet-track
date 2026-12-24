@@ -50,6 +50,11 @@ Estado · Implementación inicial y pruebas de integración
 - V32 agrega un índice por organización, ubicación e ID. El nuevo listado aplica el filtro de ubicación en el servidor, con páginas de 25 movimientos; conserva la API anterior. La interfaz incluye navegación y recuperación de errores.
 - Verificado localmente con Java 21, Spring Boot, PostgreSQL 17/PostGIS y Redis descartables: 58 movimientos antiguos de una ubicación ocultos bajo 120 más recientes, páginas sin solapamiento, inserción durante la navegación, permisos y snapshot anterior. Compilación de frontend y backend, pruebas de consulta/estado y navegación en Chromium con API sintética aprobadas. Se añadió CI dedicada; producción sin cambios.
 
+## Paginación de compras · 24 de diciembre de 2026
+
+- V34 agrega índices para las páginas y filtros de pedidos. El panel consulta 25 pedidos, contadores y filtros del servidor; conserva la confirmación de entrega pendiente aunque cambie la página o el estado del pedido. Sin cambios de pedidos históricos ni intervención en producción.
+- Regresiones HTTP descartables con 215 pedidos pendientes, organización externa, filtros, inserción durante paginación y recepción idempotente del pedido más antiguo.
+
 ## Ficha del empleado y administración de flota (punto 4)
 
 - Administración: ficha del conductor, licencias, permisos, vencimientos y documentos privados; matrícula, marca y modelo de vehículos, con asignación de flota, conductor y dispositivo.

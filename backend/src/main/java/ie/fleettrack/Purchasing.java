@@ -4,11 +4,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,6 +34,8 @@ class Purchasing {
     record Options(List<Supplier> suppliers,List<Item> items,List<Location> locations) {}
     record Order(long id,String supplier,String item,String unit,String location,BigDecimal ordered,BigDecimal received,
                  BigDecimal unitCost,LocalDate expectedDate) {}
+    record OrderPage(List<Order> items,String nextBeforeId,long totalCount,long pendingCount,long receivedCount) {}
+    private record OrderCounts(long pending,long received) {}
     record OrderRequest(Long supplierId,Long itemId,Long locationId,BigDecimal quantity,BigDecimal unitCost,LocalDate expectedDate) {}
     record ReceiptRequest(UUID operationId,BigDecimal quantity) {}
     record Receipt(BigDecimal received,BigDecimal remaining) {}
@@ -71,14 +75,77 @@ class Purchasing {
 
     @GetMapping("/purchasing/orders")
     List<Order> orders(@AuthenticationPrincipal Jwt jwt) {
-        return db.query("""
-            SELECT o.id,s.name,i.name,i.unit,l.name,o.ordered,o.received,o.unit_cost,o.expected_date
-            FROM inventory_purchase_orders o JOIN inventory_suppliers s ON s.organization_id=o.organization_id AND s.id=o.supplier_id
-            JOIN inventory_items i ON i.organization_id=o.organization_id AND i.id=o.item_id
-            JOIN inventory_locations l ON l.organization_id=o.organization_id AND l.id=o.location_id
-            WHERE o.organization_id=? ORDER BY (o.received<o.ordered) DESC,o.id DESC LIMIT 200
-            """,(r,n)->new Order(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getBigDecimal(6),
-                r.getBigDecimal(7),r.getBigDecimal(8),r.getObject(9,LocalDate.class)),org(jwt));
+        // Preserve the bounded legacy endpoint during rolling deployments.
+        return db.query("SELECT "+ORDER_COLUMNS+ORDER_FROM+
+            " ORDER BY (o.received<o.ordered) DESC,o.id DESC LIMIT 200",Purchasing::readOrder,org(jwt));
+    }
+
+    private static final String ORDER_COLUMNS="o.id,s.name,i.name,i.unit,l.name,o.ordered,o.received,o.unit_cost,o.expected_date ";
+    private static final String ORDER_FROM="""
+        FROM inventory_purchase_orders o
+        JOIN inventory_suppliers s ON s.organization_id=o.organization_id AND s.id=o.supplier_id
+        JOIN inventory_items i ON i.organization_id=o.organization_id AND i.id=o.item_id
+        JOIN inventory_locations l ON l.organization_id=o.organization_id AND l.id=o.location_id
+        WHERE o.organization_id=?
+        """;
+
+    @GetMapping("/purchasing/orders/page")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    OrderPage orderPage(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue="all") String status,
+            @RequestParam(required=false) Long supplierId,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required=false) String search,
+            @RequestParam(required=false) Long beforeId,
+            @RequestParam(defaultValue="25") int limit) {
+        String org=org(jwt);
+        String term=search==null?"":search.strip();
+        if (!List.of("all","pending","received").contains(status) || limit<1 || limit>100 ||
+            supplierId!=null && supplierId<=0 || beforeId!=null && beforeId<=0 ||
+            from!=null && to!=null && from.isAfter(to) || term.length()>120)
+            throw status(HttpStatus.BAD_REQUEST,"Invalid purchase order page or filters.");
+        var args=new ArrayList<Object>();
+        args.add(org);
+        String where=ORDER_FROM;
+        if (supplierId!=null) { where+=" AND o.supplier_id=?"; args.add(supplierId); }
+        if (from!=null) { where+=" AND o.expected_date>=?"; args.add(from); }
+        if (to!=null) { where+=" AND o.expected_date<=?"; args.add(to); }
+        if (!term.isEmpty()) {
+            // #123 is an exact order number; unprefixed search also matches
+            // supplier, item, SKU and destination as literal, case-insensitive text.
+            if (term.matches("#[0-9]+")) {
+                where+=" AND CAST(o.id AS text)=?";
+                args.add(term.substring(1));
+            } else {
+                where+="""
+                    AND (CAST(o.id AS text)=? OR strpos(lower(s.name),lower(?))>0
+                    OR strpos(lower(i.name),lower(?))>0 OR strpos(lower(i.sku),lower(?))>0
+                    OR strpos(lower(l.name),lower(?))>0)
+                    """;
+                for (int j=0;j<5;j++) args.add(term);
+            }
+        }
+        // Counts reflect all matching orders independent of cursor and the
+        // selected status, within the same consistent read as the page itself.
+        var counts=db.queryForObject("SELECT count(*) FILTER(WHERE o.received<o.ordered),"+
+            "count(*) FILTER(WHERE o.received=o.ordered) "+where,
+            (r,n)->new OrderCounts(r.getLong(1),r.getLong(2)),args.toArray());
+        long total=counts.pending()+counts.received();
+        if (status.equals("pending")) { where+=" AND o.received<o.ordered"; total=counts.pending(); }
+        if (status.equals("received")) { where+=" AND o.received=o.ordered"; total=counts.received(); }
+        if (beforeId!=null) { where+=" AND o.id<?"; args.add(beforeId); }
+        args.add(limit+1);
+        // ID is immutable while a delivery changes status. No offset shifts.
+        var rows=db.query("SELECT "+ORDER_COLUMNS+where+" ORDER BY o.id DESC LIMIT ?",Purchasing::readOrder,args.toArray());
+        var page=rows.subList(0,Math.min(rows.size(),limit));
+        return new OrderPage(page,rows.size()>limit?Long.toString(page.getLast().id()):null,
+            total,counts.pending(),counts.received());
+    }
+
+    private static Order readOrder(java.sql.ResultSet r,int n) throws SQLException {
+        return new Order(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getBigDecimal(6),
+            r.getBigDecimal(7),r.getBigDecimal(8),r.getObject(9,LocalDate.class));
     }
 
     @PostMapping("/purchasing/orders")

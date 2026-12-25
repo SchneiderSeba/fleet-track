@@ -42,7 +42,7 @@ export function ControlRoom({session, signOut}: {session: Session; signOut: Sign
         {page === "Reconstruction" && <Reconstruction attempts={attempts} loaded={analyticsLoaded} />}
         {page === "Simulation" && <Simulation token={session.token} />}
         {page === "Inventory" && <InventoryWorkspace token={session.token} scope={JSON.stringify([session.organizationId,session.accountId])} />}
-        {page === "Administration" && <Administration token={session.token} />}
+        {page === "Administration" && <Administration token={session.token} scope={JSON.stringify([session.organizationId,session.accountId])} />}
         {page === "Alerts" && <OperationalAlerts token={session.token}
           hasVehicle={vehicleId=>vehicles.some(item=>item.id===vehicleId&&!item.archived_phone)}
           openVehicle={vehicleId=>{setId(vehicleId);setPage("Overview");}}

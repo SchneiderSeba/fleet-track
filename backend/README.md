@@ -233,3 +233,39 @@ protocolo mantiene viva la conexión inactiva.
 ### Cierre de viajes con paradas localizadas (V36)
 
 `POST /api/phone/trips/{id}/arrive` bloquea la fila del viaje antes de comprobar paradas localizadas pendientes y responde 409 hasta confirmarlas u omitirlas con motivo. Los reintentos no cambian la fecha de llegada; una resolución idéntica confirmada también se reconoce después de llegar. En viajes históricos cerrados con paradas sin resolver, `POST /api/admin/trips/{id}/stops/{ordinal}/administrative-omission` registra una explicación, actor y fecha independientes en V36. Conserva el resultado original y no cuenta como visita confirmada ni altera estadísticas de evidencia al cierre. El itinerario de texto libre no genera paradas verificables.
+
+### Ficha técnica individual de vehículos (V37)
+
+Las rutas administrativas `/api/admin/vehicles/{vehicle}/profile` están
+limitadas al vehículo y organización del administrador. La ficha incluye
+matrícula, marca, modelo, flota y conductor, año, VIN/chasis, combustible,
+transmisión, motor, notas y consumo configurado en **L/h** (no consumo real).
+El PUT `/technical` usa una revisión para evitar sobrescribir cambios ajenos.
+
+`/statistics` compara día, semana desde el lunes y mes en Europe/Dublin
+contra la misma duración de calendario local del período anterior (se limita
+si el mes anterior es más corto). Solo suma distancias geodésicas entre fixes
+reales confirmados o recuperados, atribuidos al vehículo en el instante de
+captura usando `vehicle_device_periods`. Excluye saltos de dispositivos,
+observaciones simultáneas ambiguas, tiempos duplicados, huecos de más de 30 s,
+pérdida explícita de GPS y tramos sin velocidad medida/conocida; dos puntos
+detenidos aportan cero. No se utilizan estimaciones, geometría planificada ni
+extrapolación en límites. Se informa cobertura observada, intervalos
+clasificados/descartados y presencia de GPS simulado. Cero con evidencia no
+equivale a falta de evidencia; porcentaje indefinido si la base es cero.
+No es un odómetro ni prueba de kilometraje completo.
+
+`/odometer/{uuid}`, `/parts/{uuid}` y `/maintenance/{planId}/complete/{uuid}`
+registran historial con actor y fecha de persistencia, preservando la intención
+ante reintentos concurrentes o respuesta perdida. Las instalaciones no
+descuentan stock automáticamente. Las lecturas de odómetro son explícitamente
+confirmadas, no decrecen y no admiten fechas futuras. Los planes se crean y
+editan con `/maintenance/{uuid}` y revisión; admiten intervalos y vencimientos
+por fecha y/o km, desactivación sin borrar historial y finalización con una
+nota y una lectura confirmada del día de servicio para planes por kilometraje.
+La finalización avanza ambos umbrales configurados y registra el valor usado.
+Si el último odómetro está ausente/desactualizado y por debajo del umbral,
+el estado de kilometraje permanece desconocido. Las rutas de historial
+`/odometer`, `/parts`, `/maintenance-history` paginan de a 25.
+Los registros preservan sus vehículos; la limpieza de simulación también
+protege activos con ficha técnica, odómetro, instalaciones o mantenimiento.

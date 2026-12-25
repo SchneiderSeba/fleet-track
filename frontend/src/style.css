@@ -441,3 +441,33 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 .equipment-panel details > summary { cursor:pointer; padding-block:5px; overflow-wrap:anywhere; }
 .equipment-panel details > form { margin-top:8px; }
 .equipment-panel form button { justify-self:start; }
+
+/* In-card vehicle editing, individual technical/maintenance workspace. */
+.vehicle-inline-form {display:grid;gap:10px;padding:12px 14px 14px;border-top:1px solid var(--border);min-width:0;}
+.vehicle-profile-view {display:grid;gap:16px;min-width:0;}
+.vehicle-profile-header {background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;gap:12px;}
+.vehicle-profile-header h2 {margin:9px 0 3px;}
+.vehicle-profile-header small,.vehicle-section small,.vehicle-help {color:var(--muted);}
+.vehicle-section {border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);min-width:0;}
+.vehicle-section-body {padding:12px 16px;min-width:0;}
+.vehicle-section-body > :first-child {margin-top:0;}
+.vehicle-section-body > :last-child {margin-bottom:0;}
+.vehicle-technical {display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);align-items:start;gap:20px;}
+.vehicle-technical .admin-card-media {height:160px;border-radius:var(--radius);}
+.vehicle-technical dl {margin:0;}
+.vehicle-edit-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:14px 16px;background:var(--field);min-width:0;}
+.vehicle-edit-form small,.vehicle-edit-form > p {align-self:center;}
+.vehicle-edit-form label,.vehicle-inline-form label {min-width:0;}
+.vehicle-stat-grid,.vehicle-plan-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:12px 0;}
+.vehicle-stat {display:grid;align-content:start;gap:8px;min-width:0;border:1px solid var(--border);border-radius:var(--radius);padding:14px;background:var(--field);overflow-wrap:anywhere;}
+.vehicle-stat h4 {margin:0;}
+.vehicle-stat > strong,.vehicle-emphasis {font-size:1.35rem;color:var(--text);font-weight:750;}
+.vehicle-stat-track {height:8px;border-radius:8px;background:var(--raised);overflow:hidden;}
+.vehicle-stat-track > div {height:100%;background:var(--accent);border-radius:8px;}
+.vehicle-history {border-top:1px solid var(--border);padding:12px 16px;}
+.vehicle-history h4 {margin:0 0 10px;}
+.vehicle-history-list {list-style:none;padding:0;display:grid;gap:8px;}
+.vehicle-history-list li {display:grid;gap:4px;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--field);overflow-wrap:anywhere;}
+.vehicle-history .form-buttons {align-items:center;}
+.vehicle-feedback {padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--field);margin:0;}
+@media(max-width:600px) {.vehicle-technical {grid-template-columns:minmax(0,1fr);}.vehicle-technical .admin-card-media {height:145px;}}

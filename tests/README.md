@@ -183,3 +183,20 @@ La CI de inventario ejecuta `equipment.py` en la base descartable. Prueba recupe
 ### Cierre de viajes y omisiones históricas
 
 CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales.
+
+### Ficha técnica de vehículos (V37)
+
+En una pila de pruebas recién migrada (nunca producción), carga
+`tests/integration/trip_organizations.sql` y ejecuta
+`FLEET_TEST_VEHICLE_PROFILE=1 FLEET_TEST_COMPOSE=1 FLEET_TEST_URL=http://<backend>:8080 python3 tests/integration/vehicle_profile.py`
+desde el host Compose. Comprueba permisos cruzados, reintentos simultáneos,
+versionado, odómetro no decreciente, repuestos sin mutación de inventario,
+umbrales y finalización de servicios, historial paginado, ventanas comparables
+y atribución histórica sin sumar cortes GPS. `mvn test` en backend incluye
+pruebas de ventanas calendario/DST y estados de mantenimiento.
+
+La prueba de navegador usa Chromium/Chrome local y una API sintética:
+`cd frontend && npm ci && CHROMIUM_PATH=/path/to/chrome npm run test:vehicle-profile`.
+Recorre la administración real, reintento de estadísticas, incertidumbre
+GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga,
+odómetro, plan y servicio, documentos y vista móvil.

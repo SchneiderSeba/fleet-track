@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { AdminPhoto } from "./AdminPhoto";
 import { FleetRecordAdmin } from "./FleetRecords";
+import { VehicleProfile } from "./VehicleProfile";
 
 type Asset = { card_photo_revision?: string; id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
   legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; phone_tracker?: boolean; tracker_revoked_at?: string; enabled?: boolean };
@@ -10,8 +11,9 @@ const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
 
-export function Administration({token}: {token: string}) {
+export function Administration({token,scope}: {token: string; scope: string}) {
   const [tab, setTab] = useState<Tab>("fleets");
+  const [detailTarget, setDetailTarget] = useState<Asset>();
   const [recordTarget, setRecordTarget] = useState<Asset>();
   const [photoTarget,setPhotoTarget] = useState<Asset>();
   const [editing, setEditing] = useState<Asset>();
@@ -47,6 +49,7 @@ export function Administration({token}: {token: string}) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || (tab === "vehicles" && (!fleets.isSuccess || !drivers.isSuccess || fleets.isFetching || drivers.isFetching))) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget).entries());
     const body = {
       ...fields,
@@ -99,28 +102,39 @@ export function Administration({token}: {token: string}) {
     finally { setBusy(false); }
   }
 
+  const vehicleFields = () => <>
+    <label>Name<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>
+    <label>Registration<input name="registration" maxLength={32} defaultValue={editing?.registration ?? ""} /></label>
+    <label>Make<input name="make" maxLength={80} defaultValue={editing?.make ?? ""} /></label>
+    <label>Model<input name="model" maxLength={80} defaultValue={editing?.model ?? ""} /></label>
+    <label>Fleet<select name="fleetId" defaultValue={editing?.fleet_id ?? ""}><option value="">Unassigned</option>
+      {fleets.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label>Driver account<select name="driverUserId" defaultValue={editing?.driver_user_id ?? ""}><option value="">Unassigned</option>
+      {editing?.driver_user_id && !drivers.data?.some(item => item.id === editing.driver_user_id) &&
+        <option value={editing.driver_user_id}>Currently assigned driver</option>}
+      {drivers.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.email}</option>)}</select>
+      {editing?.legacy_driver_name && !editing.driver_user_id && <small>Previous driver record · {editing.legacy_driver_name}</small>}
+    </label>
+  </>;
+  const vehicleOptionsReady = fleets.isSuccess && drivers.isSuccess && !fleets.isFetching && !drivers.isFetching;
+  const vehicleOptions = () => <>
+    {fleets.data&&drivers.data&&vehicleFields()}
+    {!vehicleOptionsReady&&<p role="status">{fleets.isError || drivers.isError ? <>Unable to load fleet or driver choices. <button type="button" className="secondary"
+      onClick={() => {void fleets.refetch();void drivers.refetch();}}>Retry</button></> : "Loading fleet and driver choices…"}</p>}
+  </>;
+
+  if (detailTarget) return <VehicleProfile key={String(detailTarget.id)} token={token} scope={scope}
+    vehicleId={String(detailTarget.id)} close={() => setDetailTarget(undefined)} />;
   return <section className="panel">
     <div className="panel-head wrap"><h2>{labels[tab]}</h2><button className="primary" disabled={busy} onClick={() => show()}>Add</button></div>
     <div className="legend" aria-label="Administration resources">{tabs.map(item =>
       <button key={item} className={tab === item ? "primary" : "secondary"} aria-pressed={tab === item} disabled={busy} onClick={() => {
         setPhotoTarget(undefined); setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
       }}>{labels[item]}</button>)}</div>
-    {formOpen && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
+    {formOpen && !(tab === "vehicles" && editing) && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
       {tab !== "users" && !editing && <label>Identifier<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" /></label>}
-      {tab !== "users" && tab !== "devices" && <label>Name<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>}
-      {tab === "vehicles" && <>
-        <label>Registration<input name="registration" maxLength={32} defaultValue={editing?.registration ?? ""} /></label>
-        <label>Make<input name="make" maxLength={80} defaultValue={editing?.make ?? ""} /></label>
-        <label>Model<input name="model" maxLength={80} defaultValue={editing?.model ?? ""} /></label>
-        <label>Fleet<select name="fleetId" defaultValue={editing?.fleet_id ?? ""}><option value="">Unassigned</option>
-          {fleets.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Driver account<select name="driverUserId" defaultValue={editing?.driver_user_id ?? ""}><option value="">Unassigned</option>
-          {editing?.driver_user_id && !drivers.data?.some(item => item.id === editing.driver_user_id) &&
-            <option value={editing.driver_user_id}>Currently assigned driver</option>}
-          {drivers.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.email}</option>)}</select>
-          {editing?.legacy_driver_name && !editing.driver_user_id && <small>Previous driver record · {editing.legacy_driver_name}</small>}
-        </label>
-      </>}
+      {tab === "fleets" && <label>Name<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>}
+      {tab === "vehicles" && vehicleOptions()}
       {tab === "devices" && <label>Vehicle<select name="vehicleId" required defaultValue={editing?.vehicle_id ?? ""}><option value="">Choose vehicle</option>
         {vehicles.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       {tab === "users" && <>
@@ -131,7 +145,7 @@ export function Administration({token}: {token: string}) {
           <option value="true">Active</option><option value="false">Disabled</option></select></label>
         <label>Password<input name="password" type="password" autoComplete="new-password" required={!editing} minLength={10} /></label>
       </>}
-      <div className="form-buttons"><button className="primary" disabled={busy}>Save</button>
+      <div className="form-buttons"><button className="primary" disabled={busy || (tab === "vehicles" && !vehicleOptionsReady)}>Save</button>
         <button type="button" className="secondary" onClick={() => setFormOpen(false)}>Cancel</button></div>
     </form>}
     {recordTarget && <FleetRecordAdmin key={String(recordTarget.id)} token={token}
@@ -177,16 +191,25 @@ export function Administration({token}: {token: string}) {
             <details><summary>Device ID</summary><code>{item.id}</code></details>}
           {item.enabled === false && <span className="status offline">Disabled</span>}
         </div>
-        <div className="admin-card-actions">
+        {tab === "vehicles" && formOpen && editing?.id === item.id ? <form className="vehicle-inline-form" onSubmit={submit}
+          aria-label={`Edit ${title}`}>
+          {vehicleOptions()}
+          <div className="form-buttons"><button className="primary" disabled={busy || !vehicleOptionsReady}>Save</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => {setFormOpen(false);setMessage("");}}>Cancel</button></div>
+          {message && <p role="status" className="error">{message}</p>}
+        </form> :         <div className="admin-card-actions">
           <button type="button" className="secondary" disabled={busy || item.automatic_link || item.phone_tracker} onClick={() => show(item)}
             title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => {
             setFormOpen(false); setRecordTarget(undefined); setMessage(""); setPhotoTarget(item);
           }}>{item.card_photo_revision ? "Change photo" : "Add photo"}</button>
-          {(tab === "vehicles" || (tab === "users" && item.role === "DRIVER")) &&
+          {tab === "vehicles" && <button type="button" className="primary" disabled={busy} onClick={() => {
+            setFormOpen(false);setPhotoTarget(undefined);setRecordTarget(undefined);setMessage("");setDetailTarget(item);
+          }}>Vehicle profile</button>}
+          {tab === "users" && item.role === "DRIVER" &&
             <button type="button" className="secondary" disabled={busy} onClick={() => {
               setFormOpen(false); setPhotoTarget(undefined); setRecordTarget(item); setMessage("");
-            }}>{tab === "users" ? "Employee profile" : "Permits & documents"}</button>}
+            }}>Employee profile</button>}
           {tab === "users" && <button type="button" className="secondary" disabled={busy}
             onClick={() => void revokeSessions(item)}>Revoke sessions</button>}
           {item.phone_tracker
@@ -194,7 +217,7 @@ export function Administration({token}: {token: string}) {
                 onClick={() => void revokeTracker(item)}>Revoke tracker</button>
             : <button type="button" className="secondary" disabled={busy || item.automatic_link}
                 onClick={() => void remove(item)}>Delete</button>}
-        </div>
+        </div>}
       </article>;
     })}</div>
   </section>;

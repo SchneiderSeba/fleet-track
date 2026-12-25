@@ -190,3 +190,21 @@ La estructura no cambia rutas, diseño ni permisos.
 **Alertas operativas y de inventario.** El filtro compartido consulta el servidor, con navegación independiente de 25 incidentes por lista (primera, anterior y siguiente). Cambiar de filtro reinicia ambas listas. Las alertas se ordenan por fecha de apertura descendente, incluso al ver todos los estados. El total de abiertas no depende de la página filtrada. Las consultas se actualizan cada cinco segundos solo con la vista montada y el navegador enfocado; un fallo marca el último total confirmado como desactualizado o indica que no está disponible, con botón de reintento. Los controles de reconocimiento y umbrales permanecen.
 
 **Inventory → Movement history.** La selección Location se envía al servidor antes de paginar. Se consultan 25 movimientos usando un cursor por ID, con First/Previous/Next; cambiar ubicación o cuenta vuelve a la primera página. Los fallos de lectura muestran un estado explícito y Retry, no un historial vacío. Guardar un movimiento actualiza las consultas del stock y las páginas de historial.
+
+### Ficha del vehículo
+
+En Administration → Vehicles → Edit, los campos de identificación y asignación
+se editan dentro de la propia tarjeta, con Save/Cancel. Los selectores de flota
+y conductor deben estar confirmados antes de enviar cambios. Vehicle profile
+abre una vista exclusiva con foto, ficha técnica y edición del consumo L/h,
+comparativas de km observados (Day/Week/Month, Europe/Dublin), odómetro manual,
+historial paginado de repuestos instalados y mantenimiento preventivo con
+intervalos de fecha/km, vencimientos y registro de servicio. Permits and
+documents sigue accesible en la ficha. Las estimaciones de ruta y los huecos no
+se presentan como km medidos; la ausencia de cobertura no se muestra como
+cero, y la tasa L/h no se convierte en litros reales sin horas de motor.
+Las operaciones de historial conservan en la pestaña su identificador y
+contenido exactos para confirmar una respuesta perdida, separadas por cuenta,
+organización y vehículo. No se genera movimiento de stock por registrar una
+instalación. Hay estados de carga, error y reintento; mantener la paleta
+clara/oscura y navegación responsive.

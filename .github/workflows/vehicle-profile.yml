@@ -1,0 +1,54 @@
+name: Vehicle profile
+on: [push, pull_request]
+jobs:
+  vehicle-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: vehicle-profile-ci
+      FLEET_DEPLOYMENT_MODE: demo
+      FLEET_TEST_VEHICLE_PROFILE: '1'
+      FLEET_TEST_COMPOSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait --wait-timeout 240 backend
+      - name: Verify vehicle profile and measured distance
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fleettrack -d fleettrack < tests/integration/trip_organizations.sql
+          backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q backend)")"
+          test -n "$backend_ip"
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/vehicle_profile.py
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+      - name: Remove disposable services and volumes
+        if: always()
+        run: docker compose down --volumes
+  vehicle-profile-units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - run: mvn -B test
+        working-directory: backend
+  vehicle-profile-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: CHROMIUM_PATH="$(command -v google-chrome)" npm run test:vehicle-profile
+        working-directory: frontend

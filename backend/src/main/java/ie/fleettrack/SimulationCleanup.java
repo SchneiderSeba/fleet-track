@@ -62,6 +62,11 @@ class SimulationCleanup {
                 WHEN EXISTS (SELECT 1 FROM fleet_records r WHERE r.organization_id='demo' AND r.vehicle_id=v.id)
                   OR EXISTS (SELECT 1 FROM phone_vehicle_links l WHERE l.organization_id='demo'
                     AND (l.vehicle_id=v.id OR l.device_id=d.id)) THEN 'Vehicle is used by fleet or phone records'
+                WHEN EXISTS (SELECT 1 FROM vehicle_technical_profiles x WHERE x.organization_id='demo' AND x.vehicle_id=v.id)
+                  OR EXISTS (SELECT 1 FROM vehicle_odometer_readings x WHERE x.organization_id='demo' AND x.vehicle_id=v.id)
+                  OR EXISTS (SELECT 1 FROM vehicle_installed_parts x WHERE x.organization_id='demo' AND x.vehicle_id=v.id)
+                  OR EXISTS (SELECT 1 FROM vehicle_maintenance_plans x WHERE x.organization_id='demo' AND x.vehicle_id=v.id)
+                  THEN 'Vehicle has technical or maintenance records'
                 WHEN EXISTS (SELECT 1 FROM audit_logs a WHERE a.organization_id='demo'
                   AND a.action IN ('save:vehicles:'||v.id,'save:devices:'||d.id)
                   AND a.id > coalesce((SELECT max(previous.id) FROM audit_logs previous

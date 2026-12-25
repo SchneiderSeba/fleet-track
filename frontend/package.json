@@ -9,7 +9,8 @@
     "test:theme": "node --test tests/theme.test.mjs",
     "test:replay": "node --test tests/route-replay.test.mjs",
     "test:trip-efficiency": "node --test tests/trip-efficiency.test.mjs",
-    "test:work-hours": "node --test tests/work-hours.test.mjs"
+    "test:work-hours": "node --test tests/work-hours.test.mjs",
+    "test:vehicle-profile": "node --test tests/vehicle-profile-browser.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.66.8",
@@ -24,6 +25,7 @@
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
     "fake-indexeddb": "6.2.4",
+    "playwright-core": "1.56.1",
     "typescript": "5.8.3",
     "vite": "6.4.6"
   }

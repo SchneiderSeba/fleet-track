@@ -52,6 +52,10 @@ def test_stops():
     api(driver_path+"/1", {"outcome": "VISITED"}, driver)
     expect_status(409, driver_path+"/1", {"outcome": "SKIPPED", "reason": "Changed"}, driver)
     expect_status(409,arrival,token=driver,method="POST")
+    sql("UPDATE gps_positions SET recorded_at=recorded_at-interval '60 seconds' WHERE device_id='stops-fixture'")
+    stale_active = api(driver_path, token=driver)
+    assert stale_active["routeEta"] is None and stale_active["validUntil"] is None
+    assert stale_active["stops"][1]["outcome"] is None
     skip={"outcome":"SKIPPED","reason":"Closed gate"}
     def arrive_once():
         try:
@@ -73,7 +77,6 @@ def test_stops():
     api(driver_path+"/2",skip,driver)  # Lost response followed by trip completion.
     expect_status(409,driver_path+"/2",{"outcome":"VISITED"},driver)
     assert api(f"/phone/trips/{ACTIVE}",token=driver)["arrivedAt"]==arrived
-    sql("UPDATE gps_positions SET recorded_at=recorded_at-interval '60 seconds' WHERE device_id='stops-fixture'")
     stale = api(driver_path, token=driver)
     assert stale["routeEta"] is None and stale["validUntil"] is None
     assert [s["outcome"] for s in stale["stops"]] == ["VISITED", "SKIPPED"]

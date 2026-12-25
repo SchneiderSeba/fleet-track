@@ -216,6 +216,8 @@ observada (día/semana/mes), odómetro confirmado, historial de repuestos y
 planes/servicios preventivos por fecha y kilometraje. V37 agrega exclusivamente
 tablas nuevas y conserva datos históricos. Las estadísticas excluyen geometría
 estimada y intervalos sin evidencia; los planes no toman estimaciones GPS como
-odómetro ni bloquean automáticamente un vehículo. Pendiente de revisión,
-pruebas CI en PostgreSQL desechable y despliegue autorizado; no se probaron
-registros de producción ni odómetros físicos.
+odómetro ni bloquean automáticamente un vehículo. Verificado con 15 pruebas Java (incluidas cuatro de calendario/DST y estados
+de mantenimiento), migración completa y HTTP en PostgreSQL/PostGIS de CI, 36
+pruebas frontend y Chromium con API sintética, incluida recarga y Atrás en la
+URL propia del vehículo. Pendiente de revisión y despliegue autorizado; no se
+probaron registros de producción ni odómetros físicos.

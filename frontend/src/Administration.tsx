@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { AdminPhoto } from "./AdminPhoto";
@@ -11,9 +11,12 @@ const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
 
-export function Administration({token,scope}: {token: string; scope: string}) {
-  const [tab, setTab] = useState<Tab>("fleets");
-  const [detailTarget, setDetailTarget] = useState<Asset>();
+export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicle,clearVehicleRoute}: {
+  token:string;scope:string;vehicleRoute?:{id?:string};openVehicle:(id?:string)=>void;closeVehicle:()=>void;clearVehicleRoute:()=>void;
+}) {
+  const [tab,setTab]=useState<Tab>(vehicleRoute?"vehicles":"fleets");
+  const isVehicleRoute=!!vehicleRoute;
+  const profileId=vehicleRoute?.id;
   const [recordTarget, setRecordTarget] = useState<Asset>();
   const [photoTarget,setPhotoTarget] = useState<Asset>();
   const [editing, setEditing] = useState<Asset>();
@@ -21,7 +24,10 @@ export function Administration({token,scope}: {token: string; scope: string}) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
-  const list = useQuery({queryKey: ["admin", tab], queryFn: () => api<Asset[]>("/admin/" + tab, token), retry: false, refetchInterval: tab === "devices" ? 8000 : false});
+  useEffect(()=>{
+    if(isVehicleRoute){setTab("vehicles");setFormOpen(false);setPhotoTarget(undefined);setRecordTarget(undefined);setMessage("");}
+  },[isVehicleRoute,profileId]);
+  const list = useQuery({queryKey: ["admin", tab], queryFn: () => api<Asset[]>("/admin/" + tab, token), retry: false, enabled: !profileId, refetchInterval: tab === "devices" ? 8000 : false});
   const fleets = useQuery({queryKey: ["admin", "fleets"], queryFn: () => api<Asset[]>("/admin/fleets", token), enabled: formOpen && tab === "vehicles"});
   const drivers = useQuery({queryKey: ["admin", "drivers"], queryFn: () => api<Asset[]>("/admin/drivers", token), enabled: formOpen && tab === "vehicles"});
   const vehicles = useQuery({queryKey: ["admin", "vehicles"], queryFn: () => api<Asset[]>("/admin/vehicles", token), enabled: formOpen && tab === "devices"});
@@ -123,13 +129,14 @@ export function Administration({token,scope}: {token: string; scope: string}) {
       onClick={() => {void fleets.refetch();void drivers.refetch();}}>Retry</button></> : "Loading fleet and driver choices…"}</p>}
   </>;
 
-  if (detailTarget) return <VehicleProfile key={String(detailTarget.id)} token={token} scope={scope}
-    vehicleId={String(detailTarget.id)} close={() => setDetailTarget(undefined)} />;
+  if(profileId)return <VehicleProfile key={profileId} token={token} scope={scope}
+    vehicleId={profileId} close={closeVehicle} />;
   return <section className="panel">
     <div className="panel-head wrap"><h2>{labels[tab]}</h2><button className="primary" disabled={busy} onClick={() => show()}>Add</button></div>
     <div className="legend" aria-label="Administration resources">{tabs.map(item =>
       <button key={item} className={tab === item ? "primary" : "secondary"} aria-pressed={tab === item} disabled={busy} onClick={() => {
         setPhotoTarget(undefined); setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
+        if(item==="vehicles")openVehicle();else clearVehicleRoute();
       }}>{labels[item]}</button>)}</div>
     {formOpen && !(tab === "vehicles" && editing) && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
       {tab !== "users" && !editing && <label>Identifier<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" /></label>}
@@ -204,7 +211,7 @@ export function Administration({token,scope}: {token: string; scope: string}) {
             setFormOpen(false); setRecordTarget(undefined); setMessage(""); setPhotoTarget(item);
           }}>{item.card_photo_revision ? "Change photo" : "Add photo"}</button>
           {tab === "vehicles" && <button type="button" className="primary" disabled={busy} onClick={() => {
-            setFormOpen(false);setPhotoTarget(undefined);setRecordTarget(undefined);setMessage("");setDetailTarget(item);
+            setFormOpen(false);setPhotoTarget(undefined);setRecordTarget(undefined);setMessage("");openVehicle(String(item.id));
           }}>Vehicle profile</button>}
           {tab === "users" && item.role === "DRIVER" &&
             <button type="button" className="secondary" disabled={busy} onClick={() => {

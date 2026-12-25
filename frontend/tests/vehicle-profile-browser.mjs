@@ -91,6 +91,7 @@ test("vehicle cards, technical sheet, measured comparison and maintenance throug
     card=page.locator(".admin-card").filter({has:page.getByRole("heading",{name:"Truck A edited",exact:true})});
     await card.getByRole("button",{name:"Vehicle profile"}).click();
     await page.getByRole("heading",{name:"Technical details",exact:true}).waitFor();
+    assert.match(page.url(),/#administration\/vehicles\/A$/);
     assert.equal(await page.locator(".admin-card-grid").count(),0);
     await page.getByRole("button",{name:"Retry",exact:true}).click();
     await page.getByText("12.5 km",{exact:true}).waitFor();
@@ -112,8 +113,12 @@ test("vehicle cards, technical sheet, measured comparison and maintenance throug
     await page.getByRole("button",{name:"Retry original request"}).waitFor();
     assert.equal(await page.getByRole("button",{name:"Record installation"}).isDisabled(),true);
     // Navigate and reload without losing the request identity.
-    await page.getByRole("button",{name:"Back to vehicles"}).click();
-    await openVehicles();
+    await page.reload();
+    await page.getByRole("heading",{name:"Technical details",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Retry original request"}).waitFor();
+    await page.goBack();
+    await page.getByRole("heading",{name:"Truck A edited",exact:true}).waitFor();
+    assert.match(page.url(),/#administration\/vehicles$/);
     await page.locator(".admin-card").filter({hasText:"Truck A edited"}).getByRole("button",{name:"Vehicle profile"}).click();
     await page.getByRole("button",{name:"Retry original request"}).click();
     await page.getByText("Part installation saved.",{exact:true}).waitFor();

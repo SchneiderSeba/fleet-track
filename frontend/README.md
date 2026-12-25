@@ -196,7 +196,7 @@ La estructura no cambia rutas, diseño ni permisos.
 En Administration → Vehicles → Edit, los campos de identificación y asignación
 se editan dentro de la propia tarjeta, con Save/Cancel. Los selectores de flota
 y conductor deben estar confirmados antes de enviar cambios. Vehicle profile
-abre una vista exclusiva con foto, ficha técnica y edición del consumo L/h,
+abre una vista exclusiva con URL de vehículo (navegación Atrás y recarga conservan la selección), con foto, ficha técnica y edición del consumo L/h,
 comparativas de km observados (Day/Week/Month, Europe/Dublin), odómetro manual,
 historial paginado de repuestos instalados y mantenimiento preventivo con
 intervalos de fecha/km, vencimientos y registro de servicio. Permits and

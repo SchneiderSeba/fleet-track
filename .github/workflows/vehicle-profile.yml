@@ -50,5 +50,7 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - run: node --test tests/*.test.mjs
+        working-directory: frontend
       - run: CHROMIUM_PATH="$(command -v google-chrome)" npm run test:vehicle-profile
         working-directory: frontend

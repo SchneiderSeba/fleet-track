@@ -198,5 +198,5 @@ pruebas de ventanas calendario/DST y estados de mantenimiento.
 La prueba de navegador usa Chromium/Chrome local y una API sintética:
 `cd frontend && npm ci && CHROMIUM_PATH=/path/to/chrome npm run test:vehicle-profile`.
 Recorre la administración real, reintento de estadísticas, incertidumbre
-GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga,
+GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga, URL individual y Atrás,
 odómetro, plan y servicio, documentos y vista móvil.

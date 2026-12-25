@@ -1,6 +1,7 @@
 """Run against the disposable FleetTrack stack with trip_organizations.sql loaded."""
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -73,3 +74,48 @@ if __name__ == "__main__":
     assert quantity()==0
     expect_status(409,root+"/assignments",record,token=admin)
     print("Serialized issue, receipt, evidence privacy, idempotent return and damaged quarantine verified.")
+
+    # Recover a serial from a deactivated driver, including one never acknowledged.
+    recovery_email = "recovery-"+identity+"@example.invalid"
+    recovery_password = "Synthetic-driver-"+identity
+    api("/admin/users/new", {"email":recovery_email,"password":recovery_password,"role":"DRIVER","name":"Recovery fixture"},admin,"PUT")
+    recovery_driver = api("/login", {"email":recovery_email,"password":recovery_password})["token"]
+    recovery_id = next(u["id"] for u in api("/admin/users",token=admin) if u["email"]==recovery_email)
+    serial = identity+"-recovery"
+    api(root,{**registration,"serial":serial},token=admin)
+    recovery_equipment = next(e["id"] for e in api(root,token=admin)["equipment"] if e["serial"]==serial)
+    api(root+"/assignments",{"equipmentId":recovery_equipment,"driverId":recovery_id,"reason":"New issue"},token=admin)
+    pending = next(a for a in api("/phone/equipment",token=recovery_driver) if a["equipmentId"]==recovery_equipment)
+    assert quantity()==0 and pending["receivedAt"] is None
+    recovery_path = f"{root}/{pending['id']}/recover"
+    valid = {"condition":"WORN","reason":"Physical serial returned to depot"}
+    expect_status(400,recovery_path,{**valid,"reason":" "},admin)
+    expect_status(400,recovery_path,{**valid,"condition":"UNKNOWN"},admin)
+    expect_status(403,recovery_path,valid,recovery_driver)
+    expect_status(404,recovery_path,valid,external)
+    api(f"/admin/users/{recovery_id}",{"email":recovery_email,"role":"DRIVER","enabled":False},admin,"PUT")
+    expect_status(401,"/login",{"email":recovery_email,"password":recovery_password})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _:api(recovery_path,valid,admin),range(2)))
+    closed = next(a for a in api(root,token=admin)["assignments"] if a["id"]==pending["id"])
+    actor = next(u["id"] for u in api("/admin/users",token=admin) if u["email"]==EMAIL)
+    assert closed["returnedAt"] and closed["receivedAt"] is None and closed["recoveredBy"]==actor
+    assert closed["recoveryReason"]==valid["reason"] and closed["returnCondition"]=="WORN"
+    assert closed["issuedAt"]==pending["issuedAt"] and closed["issueReason"]==pending["issueReason"]
+    assert quantity()==1
+    expect_status(409,recovery_path,{**valid,"condition":"DAMAGED"},admin)
+    assert not next(u["enabled"] for u in api("/admin/users",token=admin) if u["id"]==recovery_id)
+    # Both driver/admin can initiate a return, but only one transaction restores stock.
+    api(root+"/assignments",{"equipmentId":recovery_equipment,"driverId":driver_id,"reason":"Second issue"},token=admin)
+    assignment = next(a for a in api("/phone/equipment",token=driver) if a["equipmentId"]==recovery_equipment and not a["returnedAt"])
+    confirm(f"/phone/equipment/{assignment['id']}/receipt",driver,204)
+    damaged = {"condition":"DAMAGED","reason":"Serial physically returned with damage"}
+    damaged_path = f"{root}/{assignment['id']}/recover"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _:api(damaged_path,damaged,admin),range(2)))
+    confirmed = next(a for a in api(root,token=admin)["assignments"] if a["id"]==assignment["id"])
+    assert confirmed["receivedAt"] and confirmed["returnedAt"] and confirmed["returnCondition"]=="DAMAGED"
+    confirm(f"/phone/equipment/{assignment['id']}/return",driver,409)
+    assert quantity()==0
+    assert not next(e["available"] for e in api(root,token=admin)["equipment"] if e["id"]==recovery_equipment)
+    print("Administrative recovery passed: inactive access, pending receipt, exact concurrent retry, immutable history, damaged quarantine, organization boundary.")

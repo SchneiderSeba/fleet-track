@@ -26,6 +26,7 @@ jobs:
           test -n "$backend_ip"
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/inventory.py
           FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/inventory_idempotency.py
+          FLEET_TEST_URL="http://$backend_ip:8080" python3 tests/integration/equipment.py
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100

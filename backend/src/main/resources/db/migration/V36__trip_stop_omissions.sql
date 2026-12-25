@@ -1,6 +1,5 @@
 -- Append a separate explanation for a historical trip closed before stop outcomes were recorded.
 -- Existing driver evidence and original arrival/stop timestamps remain untouched.
-ALTER TABLE trips ADD CONSTRAINT trips_org_id UNIQUE (organization_id,id);
 CREATE TABLE trip_stop_omissions (
  organization_id text NOT NULL,
  trip_id uuid NOT NULL,

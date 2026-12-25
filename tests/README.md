@@ -175,3 +175,7 @@ Las pruebas de jornadas comparan las claves del resumen, listado compatible, cur
 `alert-pages` en CI utiliza una base descartable con los evaluadores suspendidos temporalmente y 205 alertas abiertas y tres cerradas de cada tipo con fechas empatadas. Comprueba los filtros previos al límite, conteo independiente, navegación sin repetición, precisión del cursor, acceso de otra organización y rechazo de parámetros/rol incorrectos; se conservan los endpoints de 200 registros. `node --test tests/alert-pages.test.mjs` en frontend valida los parámetros de consulta y estados de contadores.
 
 **Paginación del historial de inventario.** En una base descartable de demo, cargar `tests/integration/inventory_history.sql` y ejecutar `FLEET_TEST_INVENTORY_HISTORY=1 python3 tests/integration/inventory_history.py`. Verifica 58 movimientos antiguos de una ubicación ocultos por los 120 registros más nuevos de otra, fechas empatadas, límites, navegación sin repetición, nuevas escrituras durante navegación, compatibilidad del snapshot y aislamiento entre organizaciones. CI `inventory-history` crea servicios descartables; el frontend ejecuta `node --test tests/inventory-history.test.mjs`.
+
+### Recuperación administrativa de equipos
+
+La CI de inventario ejecuta `equipment.py` en la base descartable. Prueba recuperación con recepción pendiente y conductor desactivado, roles y organizaciones, dos reintentos concurrentes, historial, cuarentena y saldo.

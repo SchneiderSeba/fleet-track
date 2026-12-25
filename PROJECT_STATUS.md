@@ -17,6 +17,10 @@ Estado · Implementación inicial y pruebas de integración
 
 - V33 y Stock impiden cambiar la unidad tras crear un artículo sin cambiar históricos. Regresiones HTTP incluidas para stock cero y positivo, un pedido y permisos. Sin intervención en producción.
 
+## Recuperación administrativa de equipos · 25 de diciembre de 2026
+
+- V35 registra condición, motivo y administrador de la devolución física sin inventar una recepción del conductor. La recuperación de equipos de cuentas desactivadas conserva históricos y no reactiva cuentas. Las pruebas HTTP descartables cubren reintentos concurrentes, aislamiento y cuarentena de equipos dañados.
+
 ## Completado
 
 - Revisión MVP, sección 3, opción 1: Work hours carga 25 jornadas por página y consulta los detalles al abrirlos. Verificado en PostgreSQL 17/PostGIS con 205 jornadas, paginación con fechas idénticas y permisos entre organizaciones. Pruebas JVM verifican una consulta de negocio por página y tres en la API de compatibilidad para 200 jornadas. Compilación de frontend y backend aprobada. Sin desplegar.

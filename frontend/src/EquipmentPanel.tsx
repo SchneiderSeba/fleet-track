@@ -6,7 +6,7 @@ type Option = {id:number;name:string};
 type Unit = {id:number;serial:string;name:string;location:string;available:boolean;condition:string};
 type Assignment = {id:number;equipmentId:number;serial:string;name:string;driver:string;issuedAt:string;issueReason:string;
   receivedAt:string|null;receiptCondition:string|null;receiptNote:string|null;receiptPhoto:boolean;
-  returnedAt:string|null;returnCondition:string|null;returnNote:string|null;returnPhoto:boolean};
+  returnedAt:string|null;returnCondition:string|null;returnNote:string|null;returnPhoto:boolean;recoveredBy:number|null;recoveryReason:string|null};
 type AdminView = {items:Option[];locations:Option[];drivers:Option[];equipment:Unit[];assignments:Assignment[]};
 const formatted = (at:string) => new Date(at).toLocaleString();
 
@@ -82,7 +82,18 @@ export function EquipmentPanel({token,admin=false}:{token:string;admin?:boolean}
       {a.receivedAt&&<p>Received {formatted(a.receivedAt)} · {a.receiptCondition?.toLowerCase()} {a.receiptNote}</p>}
       {a.receiptPhoto&&<button type="button" onClick={()=>void evidence(a.id,"receipt")}>Download receipt evidence</button>}
       {a.returnedAt&&<p>Returned {formatted(a.returnedAt)} · {a.returnCondition?.toLowerCase()} {a.returnNote}</p>}
+      {a.recoveredBy!=null&&<p>Administrative recovery · Administrator #{a.recoveredBy} · {a.recoveryReason}{!a.receivedAt?" · No driver receipt recorded":""}</p>}
       {a.returnPhoto&&<button type="button" onClick={()=>void evidence(a.id,"return")}>Download return evidence</button>}
+      {admin&&!a.returnedAt&&<form className="inventory-form" onSubmit={e=>void submit(e,root+"/"+a.id+"/recover",
+          d=>({condition:d.get("condition"),reason:String(d.get("reason")??"").trim()}))}>
+        <p>Use only when the physical serial has been returned. The original issue and receipt history will be preserved.</p>
+        <label>Return condition<select name="condition" defaultValue="" required>
+          <option value="" disabled>Choose condition</option><option value="GOOD">Good</option>
+          <option value="WORN">Worn</option><option value="DAMAGED">Damaged</option>
+        </select></label>
+        <label>Recovery reason<input name="reason" maxLength={500} required /></label>
+        <button className="primary" disabled={busy}>Record administrative return</button>
+      </form>}
       {!admin&&!a.returnedAt&&<form key={a.receivedAt?"return":"receipt"} className="inventory-form"
           onSubmit={e=>void submit(e,root+"/"+a.id+(a.receivedAt?"/return":"/receipt"))}>
         <label>Condition<select name="condition" defaultValue="GOOD"><option value="GOOD">Good</option><option value="WORN">Worn</option><option value="DAMAGED">Damaged</option></select></label>

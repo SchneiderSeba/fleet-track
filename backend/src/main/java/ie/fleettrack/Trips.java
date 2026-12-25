@@ -452,13 +452,25 @@ class Trips {
     }
 
     @PostMapping("/api/phone/trips/{id}/arrive")
+    @Transactional
     void arrive(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        int updated = db.update("""
-            UPDATE trips t SET arrived_at=COALESCE(t.arrived_at,now())
-            FROM users u
-            WHERE t.id=? AND t.organization_id=? AND u.organization_id=t.organization_id
-              AND u.id=t.driver_user_id AND u.email=? AND u.role='DRIVER' AND t.started_at IS NOT NULL
-            """, id,jwt.getClaimAsString("org"),jwt.getSubject());
-        if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Active trip not found");
+        // Use the same trip row lock as stop resolution. Check stops only after acquiring
+        // the lock so a concurrent visit/skip cannot race the arrival transaction.
+        String org=jwt.getClaimAsString("org");
+        Boolean arrived=db.query("""
+            SELECT t.arrived_at IS NOT NULL FROM trips t JOIN users u
+              ON u.id=t.driver_user_id AND u.organization_id=t.organization_id
+            WHERE t.id=? AND t.organization_id=? AND u.email=? AND u.role='DRIVER'
+              AND t.started_at IS NOT NULL AND t.cancelled_at IS NULL
+            FOR UPDATE OF t
+            """,(r,i)->r.getBoolean(1),id,org,jwt.getSubject()).stream().findFirst()
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Active trip not found"));
+        // A retry never changes an arrival timestamp, including historical incomplete trips.
+        if (arrived) return;
+        int pending=db.queryForObject("SELECT count(*) FROM trip_stops WHERE trip_id=? AND outcome IS NULL",
+            Integer.class,id);
+        if (pending>0) throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "Resolve every located stop before marking arrival ("+pending+" pending). Confirm a visit or skip with a reason.");
+        db.update("UPDATE trips SET arrived_at=now() WHERE id=? AND organization_id=?",id,org);
     }
 }

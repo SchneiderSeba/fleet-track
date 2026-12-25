@@ -1,14 +1,18 @@
 """Trip stop and ETA regression. Use only a disposable PostgreSQL backend."""
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError
 from phone_gps import api, expect_status, EMAIL, PASSWORD, DRIVER_EMAIL, DRIVER_PASSWORD
 
 ACTIVE = "6acdd496-ac68-4962-9fd2-815bc9036b18"
 SCHEDULED = "6acdd496-ac68-4962-9fd2-815bc9036b19"
+LEGACY = "7467a74f-1169-4906-a2a5-9a361bf9da1f"
 
 
 def sql(statement):
-    subprocess.run(["psql", "-v", "ON_ERROR_STOP=1", "-qc", statement], check=True)
+    cli=["docker","compose","exec","-T","postgres","psql","-U","fleettrack","-d","fleettrack"] if os.getenv("FLEET_TEST_COMPOSE")=="1" else ["psql"]
+    subprocess.run(cli+["-v","ON_ERROR_STOP=1","-qc",statement], check=True)
 
 
 def test_stops():
@@ -30,6 +34,10 @@ def test_stops():
         expect_status(404, admin_path, token=external_admin)
         expect_status(404, driver_path, token=external_driver)
         expect_status(404, driver_path+"/1", {"outcome": "VISITED"}, external_driver)
+    arrival=f"/phone/trips/{ACTIVE}/arrive"
+    expect_status(409,arrival,token=driver,method="POST")
+    assert api(f"/phone/trips/{ACTIVE}",token=driver)["arrivedAt"] is None
+    expect_status(409, f"/admin/trips/{ACTIVE}/stops/1/administrative-omission",{"reason":"Not closed"},admin)
     assert not api(driver_path, token=driver)["routeEta"]
     sql("""
         INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,point,speed_kmh,heading,provenance)
@@ -43,14 +51,60 @@ def test_stops():
     api(driver_path+"/1", {"outcome": "VISITED"}, driver)
     api(driver_path+"/1", {"outcome": "VISITED"}, driver)
     expect_status(409, driver_path+"/1", {"outcome": "SKIPPED", "reason": "Changed"}, driver)
-    api(driver_path+"/2", {"outcome": "SKIPPED", "reason": "Closed gate"}, driver)
+    expect_status(409,arrival,token=driver,method="POST")
     sql("UPDATE gps_positions SET recorded_at=recorded_at-interval '60 seconds' WHERE device_id='stops-fixture'")
+    stale_active = api(driver_path, token=driver)
+    assert stale_active["routeEta"] is None and stale_active["validUntil"] is None
+    assert stale_active["stops"][1]["outcome"] is None
+    skip={"outcome":"SKIPPED","reason":"Closed gate"}
+    def arrive_once():
+        try:
+            api(arrival,token=driver,method="POST")
+            return True
+        except HTTPError as error:
+            assert error.code==409,error
+            return False
+    # In PostgreSQL, arrival and the final resolution contend for the same trip row.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a=pool.submit(arrive_once)
+        b=pool.submit(api,driver_path+"/2",skip,driver)
+        b.result()
+        a.result()
+    api(arrival,token=driver,method="POST")
+    arrived=api(f"/phone/trips/{ACTIVE}",token=driver)["arrivedAt"]
+    assert arrived
+    api(arrival,token=driver,method="POST")
+    api(driver_path+"/2",skip,driver)  # Lost response followed by trip completion.
+    expect_status(409,driver_path+"/2",{"outcome":"VISITED"},driver)
+    assert api(f"/phone/trips/{ACTIVE}",token=driver)["arrivedAt"]==arrived
     stale = api(driver_path, token=driver)
     assert stale["routeEta"] is None and stale["validUntil"] is None
     assert [s["outcome"] for s in stale["stops"]] == ["VISITED", "SKIPPED"]
     assert stale["stops"][1]["reason"] == "Closed gate"
-    print("Trip stops passed: scoped plan, stale-version rejection, GPS suggestion, visit/skip, route ETA and stale fallback.")
+    legacy=f"/admin/trips/{LEGACY}/stops"
+    sql(f"INSERT INTO trip_stops(trip_id,ordinal,name,latitude,longitude) VALUES ('{LEGACY}',1,'Historical pending',53.35,-6.26)")
+    before=api(f"/phone/trips/{LEGACY}",token=driver)["arrivedAt"]
+    correction=legacy+"/1/administrative-omission"
+    reason={"reason":"Historical record closed before the driver reported this stop"}
+    expect_status(400,correction,{"reason":" "},admin)
+    expect_status(403,correction,reason,driver)
+    expect_status(409,f"/phone/trips/{LEGACY}/stops/1",{"outcome":"VISITED"},driver)
+    if os.getenv("FLEET_TEST_CROSS_ORG"):
+        expect_status(404,correction,reason,external_admin)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _:api(correction,reason,admin),range(2)))
+    expect_status(409,correction,{"reason":"A different explanation"},admin)
+    api(f"/phone/trips/{LEGACY}/arrive",token=driver,method="POST")
+    assert api(f"/phone/trips/{LEGACY}",token=driver)["arrivedAt"]==before
+    for route,token in [(legacy,admin),(f"/phone/trips/{LEGACY}/stops",driver)]:
+        row=api(route,token=token)["stops"][0]
+        assert row["outcome"] is None and row["resolvedAt"] is None and row["reason"] is None
+        assert row["administrativeOmission"]["reason"]==reason["reason"] and row["administrativeOmission"]["recordedAt"]
+    expect_status(409,f"/admin/trips/{ACTIVE}/stops/1/administrative-omission",reason,admin)
+    print("Trip stops passed: scoped plan, GPS suggestion and stale fallback, arrival gate, concurrent closeout, idempotent retry, historical omission with unchanged original evidence.")
 
 
 if __name__ == "__main__":
+    if os.getenv("FLEET_TEST_TRIP_STOPS")!="1":
+        raise SystemExit("Use only a disposable database: set FLEET_TEST_TRIP_STOPS=1.")
     test_stops()

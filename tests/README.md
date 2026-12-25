@@ -67,7 +67,7 @@ Para verificar la baja y el aislamiento, en un entorno descartable y con el work
 
 ### Paradas y ETA (base desechable)
 
-Sobre un backend local y una base vacía recién migrada (V14), con `PGHOST`, `PGPORT`, `PGUSER` y `PGDATABASE` apuntando sólo a esa base, carga `psql -v ON_ERROR_STOP=1 -f tests/integration/trip_stops.sql` y ejecuta `python3 tests/integration/trip_stops.py` con `FLEET_TEST_URL` configurado. Para comprobar organizaciones separadas, carga primero `tests/integration/trip_organizations.sql` y usa `FLEET_TEST_CROSS_ORG=1`. No usar datos de producción.
+Sobre un backend local y una base descartable recién migrada (V36), con `PGHOST`, `PGPORT`, `PGUSER` y `PGDATABASE` apuntando sólo a esa base, carga primero `tests/integration/trip_organizations.sql` y luego `tests/integration/trip_stops.sql` con `psql -v ON_ERROR_STOP=1 -f`. Ejecuta `python3 tests/integration/trip_stops.py` con `FLEET_TEST_URL`, `FLEET_TEST_TRIP_STOPS=1` y `FLEET_TEST_CROSS_ORG=1` configurados. En Compose puede usarse `FLEET_TEST_COMPOSE=1`. No usar datos de producción.
 
 ### Fotos de Administración
 
@@ -179,3 +179,7 @@ Las pruebas de jornadas comparan las claves del resumen, listado compatible, cur
 ### Recuperación administrativa de equipos
 
 La CI de inventario ejecuta `equipment.py` en la base descartable. Prueba recuperación con recepción pendiente y conductor desactivado, roles y organizaciones, dos reintentos concurrentes, historial, cuarentena y saldo.
+
+### Cierre de viajes y omisiones históricas
+
+CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales.

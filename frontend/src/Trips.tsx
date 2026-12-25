@@ -343,7 +343,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
       {selected && <div className="trip-summary">
         <TripDetails trip={selected.assignment} /><p>Driver · {selected.driverEmail}</p>
         <TripStops key={selected.assignment.id} id={selected.assignment.id} token={token}
-          active={status(selected.assignment)==="In progress"}
+          active={status(selected.assignment)==="In progress"} arrived={Boolean(selected.assignment.arrivedAt)}
           schedule={selected.assignment.cancelledAt || selected.assignment.arrivedAt ? null : selected.assignment.estimatedArrival}
           version={canEdit && !editing ? selected.version : undefined} onSaved={()=>refresh(selected.assignment.id)} />
         {canEdit && !editing && <div className="form-buttons">
@@ -422,6 +422,7 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
       setSelection(id);
       await client.invalidateQueries({ queryKey: ["driver-trips"] });
       await client.invalidateQueries({queryKey:["assigned-trip-history",true,id]});
+      await client.invalidateQueries({queryKey:["trip-stops",true,id,token]});
     } catch (failure) { setError((failure as Error).message); }
     finally { setSaving(false); }
   }
@@ -441,9 +442,9 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
       </select>}
       <TripDetails trip={trip} />
       <TripStops key={trip.id} id={trip.id} token={token} driver active={status(trip)==="In progress"}
+        arrived={Boolean(trip.arrivedAt)} arriving={saving} onArrive={()=>void update(trip.id,"arrive")}
         schedule={trip.cancelledAt || trip.arrivedAt ? null : trip.estimatedArrival} />
       {!trip.startedAt && !trip.cancelledAt && <button className="secondary" disabled={saving || active.isPending || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
-      {trip.startedAt && !trip.arrivedAt && <button className="secondary" disabled={saving} onClick={() => void update(trip.id, "arrive")}>Mark arrival</button>}
       {trip.startedAt && !trip.arrivedAt && <p>Keep GPS sharing active during this trip.</p>}
       {!trip.cancelledAt && <TripHistoryPanel id={trip.id} token={token} driver closed={Boolean(trip.arrivedAt)} active={status(trip)==="In progress"} />}
     </>}

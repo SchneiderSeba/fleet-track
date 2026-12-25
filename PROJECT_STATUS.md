@@ -21,6 +21,10 @@ Estado · Implementación inicial y pruebas de integración
 
 - V35 registra condición, motivo y administrador de la devolución física sin inventar una recepción del conductor. La recuperación de equipos de cuentas desactivadas conserva históricos y no reactiva cuentas. Las pruebas HTTP descartables cubren reintentos concurrentes, aislamiento y cuarentena de equipos dañados.
 
+## Cierre de viajes y omisiones históricas · 25 de diciembre de 2026
+
+- V36 impide cerrar un viaje con paradas localizadas pendientes mediante el bloqueo transaccional compartido del viaje. Las omisiones administrativas históricas se registran por separado sin reescribir evidencia ni resultados. CI incluye regresiones HTTP de concurrencia, reintentos, historial y organización.
+
 ## Completado
 
 - Revisión MVP, sección 3, opción 1: Work hours carga 25 jornadas por página y consulta los detalles al abrirlos. Verificado en PostgreSQL 17/PostGIS con 205 jornadas, paginación con fechas idénticas y permisos entre organizaciones. Pruebas JVM verifican una consulta de negocio por página y tres en la API de compatibilidad para 200 jornadas. Compilación de frontend y backend aprobada. Sin desplegar.

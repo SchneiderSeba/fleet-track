@@ -310,7 +310,7 @@ nav button[aria-current] { color:var(--accent); background:var(--accent-tint); f
 }
 .dispatch-row .dispatch-status { justify-self:start; border-radius:999px; padding:2px 9px; background:var(--neutral-tint); }
 .dispatch-status[data-status="In progress"] { color:var(--online); background:var(--online-tint); }
-.dispatch-status[data-status="Cancelled"] { color:var(--danger); background:var(--danger-tint); }
+.dispatch-status[data-status="Cancelled"], .dispatch-status[data-status="Interrupted"] { color:var(--danger); background:var(--danger-tint); }
 
 .route-replay { min-width:0; display:grid; gap:11px; }
 .replay-map { min-width:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }

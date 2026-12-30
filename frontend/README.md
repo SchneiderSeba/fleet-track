@@ -208,3 +208,8 @@ contenido exactos para confirmar una respuesta perdida, separadas por cuenta,
 organización y vehículo. No se genera movimiento de stock por registrar una
 instalación. Hay estados de carga, error y reintento; mantener la paleta
 clara/oscura y navegación responsive.
+
+### Administrative trip interruption
+In Trips → Trip tracking, use Interrupt active trip, review the safety/custody reminder,
+enter a reason and confirm. Interrupted trips retain their history and pending stops,
+including a distinct status/filter and the recorded interruption time/reason.

@@ -221,3 +221,7 @@ de mantenimiento), migración completa y HTTP en PostgreSQL/PostGIS de CI, 36
 pruebas frontend y Chromium con API sintética, incluida recarga y Atrás en la
 URL propia del vehículo. Pendiente de revisión y despliegue autorizado; no se
 probaron registros de producción ni odómetros físicos.
+
+- Administrative trip interruption (V38): explicit terminal state and audit reason,
+  historical GPS retained, active assignment released; unresolved visits and equipment
+  require separate recovery. Added disposable PostGIS HTTP regression.

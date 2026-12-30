@@ -200,3 +200,7 @@ La prueba de navegador usa Chromium/Chrome local y una API sintética:
 Recorre la administración real, reintento de estadísticas, incertidumbre
 GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga, URL individual y Atrás,
 odómetro, plan y servicio, documentos y vista móvil.
+
+The Trip stop closeout CI workflow additionally runs `integration/trip_interruption.py`
+against disposable PostGIS to verify admin-only, tenant-scoped interruption, disabled
+driver recovery, stale version checks, concurrent retries and pending-stop preservation.

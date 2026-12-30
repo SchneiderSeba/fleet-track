@@ -269,3 +269,11 @@ el estado de kilometraje permanece desconocido. Las rutas de historial
 `/odometer`, `/parts`, `/maintenance-history` paginan de a 25.
 Los registros preservan sus vehículos; la limpieza de simulación también
 protege activos con ficha técnica, odómetro, instalaciones o mantenimiento.
+
+### Interrupted trips
+An administrator may explicitly interrupt the current version of an active trip using
+`POST /api/admin/trips/{id}/interrupt` with a nonblank reason (1–500 chars). V38 preserves
+the departure, GPS evidence bounded by interruption time, and pending stops; no arrival
+or equipment return is invented. The audited interruption frees the driver/vehicle active
+trip slots, including when the driver has been disabled. Identical actor/version/reason
+retries are safe; other stale or conflicting requests return 409.

@@ -20,6 +20,8 @@ type Assignment = {
   startedAt: string | null;
   arrivedAt: string | null;
   cancelledAt: string | null;
+  interruptedAt: string | null;
+  interruptionReason: string | null;
 };
 type Fix = { latitude: number; longitude: number; recordedAt: string };
 type MonitoredTrip = { assignment: Assignment; driverUserId: number; driverEmail: string; lastFix: Fix | null; version: number };
@@ -28,11 +30,11 @@ type Plan = Pick<Assignment, "origin" | "destination" | "stops" | "instructions"
   plannedRoute: { latitude: number; longitude: number }[];
 };
 type PlanForEdit = { version: number; plan: Plan };
-type Change = { id: number; actor: string; changedAt: string; action: "CREATED" | "UPDATED" | "CANCELLED";
+type Change = { id: number; actor: string; changedAt: string; action: "CREATED" | "UPDATED" | "CANCELLED" | "INTERRUPTED";
   previous: Record<string, unknown> | null; current: Record<string, unknown> };
-const states = ["Scheduled", "In progress", "Arrived", "Cancelled"] as const;
+const states = ["Scheduled", "In progress", "Arrived", "Cancelled", "Interrupted"] as const;
 function status(trip: Assignment): typeof states[number] {
-  return trip.cancelledAt ? "Cancelled" : trip.arrivedAt ? "Arrived" : trip.startedAt ? "In progress" : "Scheduled";
+  return trip.interruptedAt ? "Interrupted" : trip.cancelledAt ? "Cancelled" : trip.arrivedAt ? "Arrived" : trip.startedAt ? "In progress" : "Scheduled";
 }
 function localDateTime(value?: string) {
   if (!value) return "";
@@ -88,6 +90,7 @@ function TripDetails({ trip }: { trip: Assignment }) {
       <dt>Planned arrival</dt><dd>{date(trip.plannedArrival)}</dd>
       {trip.startedAt && <><dt>Actual departure</dt><dd>{date(trip.startedAt)}</dd></>}
       {trip.cancelledAt && <><dt>Cancelled at</dt><dd>{date(trip.cancelledAt)}</dd></>}
+      {trip.interruptedAt && <><dt>Interrupted at</dt><dd>{date(trip.interruptedAt)}</dd><dt>Reason</dt><dd>{trip.interruptionReason}</dd></>}
       {trip.arrivedAt && <><dt>Actual arrival</dt><dd>{date(trip.arrivedAt)}</dd></>}
     </dl>
   </div>;
@@ -102,11 +105,11 @@ function FollowFix({ fix }: { fix: Fix }) {
 const changeLabels: Record<string, string> = {
   vehicle_id: "Vehicle ID", driver_user_id: "Driver ID", origin: "Origin", destination: "Destination",
   stops: "Stops", instructions: "Instructions", planned_start: "Planned departure", planned_arrival: "Planned arrival",
-  vehicle_profile: "Road profile", planned_route: "Planned line", cancelled_at: "Cancellation time",
+  vehicle_profile: "Road profile", planned_route: "Planned line", cancelled_at: "Cancellation time", interrupted_at: "Interruption time", interruption_reason: "Interruption reason",
 };
 function auditValue(key: string, value: unknown) {
   if (value == null || value === "") return "—";
-  if (["planned_start", "planned_arrival", "cancelled_at"].includes(key)) return date(String(value));
+  if (["planned_start", "planned_arrival", "cancelled_at", "interrupted_at"].includes(key)) return date(String(value));
   if (key === "planned_route") {
     const points = (value as {coordinates?: number[][]}).coordinates;
     return points?.map(([longitude, latitude]) => `${latitude}, ${longitude}`).join("; ") || "—";
@@ -124,7 +127,7 @@ function DispatchHistory({ token, id }: { token: string; id: string }) {
     {changes.data?.map(change => {
       const fields = Object.keys(changeLabels).filter(key => change.previous
         ? JSON.stringify(change.previous[key]) !== JSON.stringify(change.current[key]) : change.current[key] != null);
-      return <details key={change.id}><summary>{change.action === "CREATED" ? "Created" : change.action === "UPDATED" ? "Updated" : "Cancelled"} · {change.actor} · {date(change.changedAt)}</summary>
+      return <details key={change.id}><summary>{change.action === "CREATED" ? "Created" : change.action === "UPDATED" ? "Updated" : change.action === "INTERRUPTED" ? "Interrupted" : "Cancelled"} · {change.actor} · {date(change.changedAt)}</summary>
         {fields.length ? <dl>{fields.map(key => <div key={key}><dt>{changeLabels[key]}</dt>
           <dd>{change.previous && <><span>{auditValue(key, change.previous[key])}</span> → </>}{auditValue(key, change.current[key])}</dd>
         </div>)}</dl> : <p>No plan fields changed.</p>}
@@ -168,6 +171,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
   });
   const [editing, setEditing] = useState<(PlanForEdit & { id: string }) | null>(null);
   const [cancelling, setCancelling] = useState<{id: string; version: number} | null>(null);
+  const [interrupting, setInterrupting] = useState<{id: string; version: number; reason: string} | null>(null);
   const [formKey, setFormKey] = useState(0);
   const cancelDialog = useRef<HTMLDialogElement>(null);
   const keepTrip = useRef<HTMLButtonElement>(null);
@@ -194,7 +198,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
   }, [cancelling]);
 
   function select(id: string) {
-    setSelectedId(id); setEditing(null); setCancelling(null); setError(""); setNotice(""); setFormKey(key => key + 1);
+    setSelectedId(id); setEditing(null); setCancelling(null); setInterrupting(null); setError(""); setNotice(""); setFormKey(key => key + 1);
   }
 
   async function refresh(id: string) {
@@ -228,6 +232,22 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
       setCancelling(null);
       setError((failure as Error).message);
       await refresh(cancelling.id);
+    } finally { setSaving(false); }
+  }
+
+  async function interruptTrip(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!interrupting) return;
+    setSaving(true); setError(""); setFormError(false); setNotice("");
+    try {
+      await api(`/admin/trips/${interrupting.id}/interrupt`, token, {method: "POST",
+        body: JSON.stringify({version: interrupting.version, reason: interrupting.reason})});
+      setInterrupting(null);
+      setNotice("Trip interrupted. Its GPS evidence and unresolved stops remain in history.");
+      await refresh(interrupting.id);
+    } catch (failure) {
+      setError((failure as Error).message);
+      await refresh(interrupting.id);
     } finally { setSaving(false); }
   }
 
@@ -344,16 +364,28 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
         <TripDetails trip={selected.assignment} /><p>Driver · {selected.driverEmail}</p>
         <TripStops key={selected.assignment.id} id={selected.assignment.id} token={token}
           active={status(selected.assignment)==="In progress"} arrived={Boolean(selected.assignment.arrivedAt)}
-          schedule={selected.assignment.cancelledAt || selected.assignment.arrivedAt ? null : selected.assignment.estimatedArrival}
+          schedule={selected.assignment.cancelledAt || selected.assignment.arrivedAt || selected.assignment.interruptedAt ? null : selected.assignment.estimatedArrival}
           version={canEdit && !editing ? selected.version : undefined} onSaved={()=>refresh(selected.assignment.id)} />
         {canEdit && !editing && <div className="form-buttons">
           <button type="button" className="secondary" disabled={saving} onClick={() => void beginEdit()}>Edit, reschedule or reassign</button>
           <button type="button" className="secondary" disabled={saving} onClick={() =>
             setCancelling({id: selected.assignment.id, version: selected.version})}>Cancel trip</button>
         </div>}
+        {status(selected.assignment) === "In progress" && !interrupting && <button className="secondary danger" disabled={saving}
+          onClick={()=>setInterrupting({id:selected.assignment.id,version:selected.version,reason:""})}>Interrupt active trip</button>}
+        {interrupting && interrupting.id === selected.assignment.id && <form onSubmit={interruptTrip} className="form-grid">
+          <p>Verify the vehicle is safe and arrange recovery. This records an interruption, not an arrival. Pending stops and equipment custody remain unchanged.</p>
+          <label>Interruption reason<textarea required maxLength={500} value={interrupting.reason} disabled={saving}
+            onChange={event=>setInterrupting({...interrupting,reason:event.target.value})}/></label>
+          <div className="form-buttons">
+            <button type="button" className="secondary" disabled={saving} onClick={()=>setInterrupting(null)}>Keep trip</button>
+            <button className="primary danger" disabled={saving || !interrupting.reason.trim()}>Confirm interruption</button>
+          </div>
+        </form>}
+        {selected.assignment.interruptedAt && <p>Interrupted without an arrival. Unresolved stops and equipment require separate follow-up.</p>}
         {!canEdit && <p>This trip's dispatch plan is read-only.</p>}
         {selected.lastFix
-          ? <p>{selected.assignment.arrivedAt ? "Final GPS fix" : "Last GPS fix"} · {date(selected.lastFix.recordedAt)}</p>
+          ? <p>{(selected.assignment.arrivedAt || selected.assignment.interruptedAt) ? "Final GPS fix" : "Last GPS fix"} · {date(selected.lastFix.recordedAt)}</p>
           : <p>No GPS fix recorded for this trip yet.</p>}
       </div>}
       <dialog ref={cancelDialog} className="dispatch-confirm" role="alertdialog"
@@ -385,7 +417,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
         </CircleMarker>
       </MapContainer>}
       {selected && <DispatchHistory id={selected.assignment.id} token={token} />}
-      {selected && !selected.assignment.cancelledAt && <TripHistoryPanel id={selected.assignment.id} token={token} closed={Boolean(selected.assignment.arrivedAt)} active={status(selected.assignment)==="In progress"} />}
+      {selected && !selected.assignment.cancelledAt && <TripHistoryPanel id={selected.assignment.id} token={token} closed={Boolean(selected.assignment.arrivedAt || selected.assignment.interruptedAt)} active={status(selected.assignment)==="In progress"} />}
     </section>
   </div>;
 }
@@ -443,10 +475,10 @@ export function DriverTrips({ token, registerPhone }: { token: string; registerP
       <TripDetails trip={trip} />
       <TripStops key={trip.id} id={trip.id} token={token} driver active={status(trip)==="In progress"}
         arrived={Boolean(trip.arrivedAt)} arriving={saving} onArrive={()=>void update(trip.id,"arrive")}
-        schedule={trip.cancelledAt || trip.arrivedAt ? null : trip.estimatedArrival} />
+        schedule={trip.cancelledAt || trip.arrivedAt || trip.interruptedAt ? null : trip.estimatedArrival} />
       {!trip.startedAt && !trip.cancelledAt && <button className="secondary" disabled={saving || active.isPending || inProgress} onClick={() => void update(trip.id, "start")}>Start trip</button>}
-      {trip.startedAt && !trip.arrivedAt && <p>Keep GPS sharing active during this trip.</p>}
-      {!trip.cancelledAt && <TripHistoryPanel id={trip.id} token={token} driver closed={Boolean(trip.arrivedAt)} active={status(trip)==="In progress"} />}
+      {status(trip)==="In progress" && <p>Keep GPS sharing active during this trip.</p>}
+      {!trip.cancelledAt && <TripHistoryPanel id={trip.id} token={token} driver closed={Boolean(trip.arrivedAt || trip.interruptedAt)} active={status(trip)==="In progress"} />}
     </>}
   </section>;
 }

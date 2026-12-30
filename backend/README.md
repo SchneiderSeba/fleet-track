@@ -277,3 +277,13 @@ the departure, GPS evidence bounded by interruption time, and pending stops; no 
 or equipment return is invented. The audited interruption frees the driver/vehicle active
 trip slots, including when the driver has been disabled. Identical actor/version/reason
 retries are safe; other stale or conflicting requests return 409.
+
+### Dispatch document compliance (V39)
+Each organization independently sets expired and unknown/missing document handling to OFF,
+WARN or BLOCK. Defaults OFF; dates are UTC calendar dates, valid through their expiry day.
+The preflight and assignment/reassignment use the later of current date and planned
+arrival. All recorded driver LICENSE and vehicle PERMIT/DOCUMENT records are evaluated;
+missing record or expiry is unknown, not expired. WARN requires a matching review
+acknowledgement; BLOCK rejects server-side. Organization locks serialize policy and record
+edits with dispatch; no document file content is accessed. This is a dispatch-time check,
+not evidence of document authenticity or a replacement for operational follow-up.

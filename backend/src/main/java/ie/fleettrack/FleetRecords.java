@@ -106,6 +106,7 @@ class FleetRecords {
               @RequestPart(value="file",required=false) MultipartFile file) throws IOException {
         var subject = subject(scope,owner);
         String org = org(jwt);
+        db.queryForList("SELECT id FROM organizations WHERE id=? FOR NO KEY UPDATE",String.class,org);
         checkSubject(org,subject,true);
         String kind = form.kind();
         if (kind == null || !List.of("LICENSE","PERMIT","DOCUMENT").contains(kind)
@@ -140,6 +141,7 @@ class FleetRecords {
     void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String scope, @PathVariable String owner,
                 @PathVariable UUID id) {
         var subject = subject(scope,owner);
+        db.queryForList("SELECT id FROM organizations WHERE id=? FOR NO KEY UPDATE",String.class,org(jwt));
         int changed = db.update("DELETE FROM fleet_records WHERE organization_id=? AND id=? AND " + subject.column() + "=?",
             org(jwt),id,subject.value());
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);

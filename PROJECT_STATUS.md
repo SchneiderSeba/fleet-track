@@ -229,3 +229,7 @@ probaron registros de producción ni odómetros físicos.
 - Administrative trip interruption (V38): explicit terminal state and audit reason,
   historical GPS retained, active assignment released; unresolved visits and equipment
   require separate recovery. Added disposable PostGIS HTTP regression.
+
+- Organization-level dispatch compliance (V39): configurable expired/unknown policy,
+  warning acknowledgement, server-side blocking on assignment and edits, independent
+  tenant settings and disposable HTTP regression.

@@ -213,3 +213,8 @@ clara/oscura y navegación responsive.
 In Trips → Trip tracking, use Interrupt active trip, review the safety/custody reminder,
 enter a reason and confirm. Interrupted trips retain their history and pending stops,
 including a distinct status/filter and the recorded interruption time/reason.
+
+The Trips dispatch board includes Licence and vehicle document policy. Select independent
+off/warn/block modes for dated expirations and unknown/missing records, then Save policy.
+Assign/edit reviews warnings and requires acknowledgement; blocking violations prevent
+assignment with the affected document titles and dates.

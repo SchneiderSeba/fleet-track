@@ -204,3 +204,7 @@ odómetro, plan y servicio, documentos y vista móvil.
 The Trip stop closeout CI workflow additionally runs `integration/trip_interruption.py`
 against disposable PostGIS to verify admin-only, tenant-scoped interruption, disabled
 driver recovery, stale version checks, concurrent retries and pending-stop preservation.
+
+The Dispatch document compliance workflow runs `integration/dispatch_compliance.py`
+against disposable PostGIS: default OFF, tenant scope, inclusive expiry date, missing
+and unknown states, warning acknowledgement, create and edit guard.

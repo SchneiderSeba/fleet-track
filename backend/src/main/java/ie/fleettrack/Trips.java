@@ -22,16 +22,18 @@ class Trips {
     private final ObjectMapper json;
 
     private final PhoneGps phoneGps;
+    private final DispatchCompliance compliance;
 
-    Trips(JdbcTemplate db, ObjectMapper json, PhoneGps phoneGps) {
+    Trips(JdbcTemplate db, ObjectMapper json, PhoneGps phoneGps, DispatchCompliance compliance) {
         this.db = db;
         this.json = json;
         this.phoneGps = phoneGps;
+        this.compliance = compliance;
     }
 
     record Plan(String vehicleId, long driverUserId, String origin, String destination, List<String> stops,
                 String instructions, OffsetDateTime plannedStart, OffsetDateTime plannedArrival,
-                String vehicleProfile, List<Coordinate> plannedRoute) {}
+                String vehicleProfile, List<Coordinate> plannedRoute, String complianceAcknowledgement) {}
     record Coordinate(Double latitude, Double longitude) {}
     record Start(UUID browser) {}
     record Assignment(UUID id, String vehicleName, String origin, String destination,
@@ -194,6 +196,7 @@ class Trips {
         String org = lockSchedule(jwt);
         UUID id = UUID.randomUUID();
         validateResources(org, plan);
+        compliance.enforce(org,plan);
         rejectOverlap(org, id, plan);
         db.update("""
             INSERT INTO trips (id,organization_id,vehicle_id,driver_user_id,origin,destination,stops,instructions,
@@ -203,6 +206,15 @@ class Trips {
             prepared.instructions(),plan.plannedStart(),plan.plannedArrival(),plan.vehicleProfile(),prepared.route());
         audit(jwt, id, "CREATED", null);
         return Map.of("id", id);
+    }
+
+    @PostMapping("/api/admin/trips/compliance")
+    @Transactional
+    DispatchCompliance.Result inspectCompliance(@AuthenticationPrincipal Jwt jwt,@RequestBody Plan plan) throws JsonProcessingException {
+        prepare(plan);
+        String org=lockSchedule(jwt);
+        validateResources(org,plan);
+        return compliance.inspect(org,plan);
     }
 
     @GetMapping("/api/admin/trips/{id}/plan")
@@ -226,7 +238,7 @@ class Trips {
                             row.getString("origin"),row.getString("destination"),
                             List.of(json.readValue(row.getString("stops"), String[].class)),row.getString("instructions"),
                             row.getObject("planned_start",OffsetDateTime.class),row.getObject("planned_arrival",OffsetDateTime.class),
-                            row.getString("vehicle_profile"),route));
+                            row.getString("vehicle_profile"),route,null));
                 } catch (JsonProcessingException error) {
                     throw new java.sql.SQLException("Invalid stored trip plan", error);
                 }
@@ -243,6 +255,7 @@ class Trips {
         String org = lockSchedule(jwt);
         requireScheduled(org, id, change.version());
         validateResources(org, plan);
+        compliance.enforce(org,plan);
         rejectOverlap(org, id, plan);
         String before = snapshot(org, id);
         db.update("""

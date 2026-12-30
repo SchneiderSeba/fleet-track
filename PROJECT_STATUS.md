@@ -221,3 +221,7 @@ de mantenimiento), migración completa y HTTP en PostgreSQL/PostGIS de CI, 36
 pruebas frontend y Chromium con API sintética, incluida recarga y Atrás en la
 URL propia del vehículo. Pendiente de revisión y despliegue autorizado; no se
 probaron registros de producción ni odómetros físicos.
+
+- Organization-level dispatch compliance (V39): configurable expired/unknown policy,
+  warning acknowledgement, server-side blocking on assignment and edits, independent
+  tenant settings and disposable HTTP regression.

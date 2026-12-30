@@ -200,3 +200,7 @@ La prueba de navegador usa Chromium/Chrome local y una API sintética:
 Recorre la administración real, reintento de estadísticas, incertidumbre
 GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga, URL individual y Atrás,
 odómetro, plan y servicio, documentos y vista móvil.
+
+The Dispatch document compliance workflow runs `integration/dispatch_compliance.py`
+against disposable PostGIS: default OFF, tenant scope, inclusive expiry date, missing
+and unknown states, warning acknowledgement, create and edit guard.

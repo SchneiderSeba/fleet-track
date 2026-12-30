@@ -26,6 +26,7 @@ type MonitoredTrip = { assignment: Assignment; driverUserId: number; driverEmail
 type Plan = Pick<Assignment, "origin" | "destination" | "stops" | "instructions" | "plannedStart" | "plannedArrival"> & {
   vehicleId: string; driverUserId: number; vehicleProfile: string | null;
   plannedRoute: { latitude: number; longitude: number }[];
+  complianceAcknowledgement?: string;
 };
 type PlanForEdit = { version: number; plan: Plan };
 type Change = { id: number; actor: string; changedAt: string; action: "CREATED" | "UPDATED" | "CANCELLED";
@@ -131,6 +132,49 @@ function DispatchHistory({ token, id }: { token: string; id: string }) {
       </details>;
     })}
   </section>;
+}
+
+type ComplianceMode = "OFF" | "WARN" | "BLOCK";
+type CompliancePolicy = {expired: ComplianceMode; unknown: ComplianceMode};
+type ComplianceResult = {requiredThrough: string; acknowledgement: string | null;
+  issues: {mode: ComplianceMode; state: string; subject: string; document: string | null; expiry: string | null}[]};
+function complianceMessage(result: ComplianceResult) {
+  return result.issues.map(issue => `${issue.mode}: ${issue.subject}${issue.document ? " · "+issue.document : ""} — ${({
+    MISSING:"no record", UNKNOWN_EXPIRY:"expiry unknown", EXPIRES_BEFORE_REQUIRED_DATE:"expires "+issue.expiry
+  } as Record<string,string>)[issue.state] ?? issue.state}`).join("\n");
+}
+function DispatchComplianceSettings({token}: {token:string}) {
+  const client=useQueryClient();
+  const policy=useQuery({queryKey:["dispatch-compliance",token],
+    queryFn:()=>api<CompliancePolicy>("/admin/dispatch-compliance",token)});
+  const [draft,setDraft]=useState<CompliancePolicy|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const values=draft ?? policy.data;
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!values) return;
+    setBusy(true);setMessage("");
+    try {
+      const confirmed=await api<CompliancePolicy>("/admin/dispatch-compliance",token,{method:"PUT",body:JSON.stringify(values)});
+      client.setQueryData(["dispatch-compliance",token],confirmed);
+      setDraft(null);setMessage("Dispatch compliance policy saved.");
+    } catch (failure) {setMessage((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+  return <details className="settings"><summary>Licence and vehicle document policy</summary>
+    <p>Checks all recorded driver licences and vehicle permits/documents through the planned arrival date (UTC, inclusive), or today if later.
+      Missing records and missing expiry dates are treated separately from known expiry. Off preserves existing dispatch behavior.</p>
+    {policy.error && <p role="alert" className="error">{policy.error.message}</p>}
+    {values && <form className="form-grid" onSubmit={save}>
+      {(["expired","unknown"] as const).map(key=><label key={key}>{key==="expired"?"Expired before required date":"Missing record or expiry"}
+        <select value={values[key]} disabled={busy} onChange={event=>setDraft({...values,[key]:event.target.value as ComplianceMode})}>
+          <option value="OFF">Off</option><option value="WARN">Warn and acknowledge</option><option value="BLOCK">Block assignment</option>
+        </select></label>)}
+      <button className="secondary" disabled={!draft || busy}>Save policy</button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+  </details>;
 }
 
 export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}:
@@ -257,6 +301,14 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
         plannedStart: time("plannedStart"), plannedArrival: time("plannedArrival"),
       };
       if (new Date(plan.plannedArrival) <= new Date(plan.plannedStart)) throw new Error("Arrival must be after departure.");
+      const compliance=await api<ComplianceResult>("/admin/trips/compliance",token,{method:"POST",body:JSON.stringify(plan)});
+      if (compliance.issues.some(issue=>issue.mode==="BLOCK"))
+        throw new Error("Dispatch blocked (required through "+compliance.requiredThrough+"):\n"+complianceMessage(compliance));
+      if (compliance.acknowledgement) {
+        if (!window.confirm("Review dispatch warnings (required through "+compliance.requiredThrough+"):\n"+
+          complianceMessage(compliance)+"\n\nAssign this trip despite the warnings?")) return;
+        plan.complianceAcknowledgement=compliance.acknowledgement;
+      }
       let id: string;
       if (editing) {
         id = editing.id;
@@ -274,6 +326,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
   return <div className="trip-panels">
     <section className="panel">
       <div className="panel-head"><h2>Dispatch board</h2></div>
+      <DispatchComplianceSettings token={token}/>
       <div className="settings dispatch-filters">
         <label>Planned date<input type="date" value={day} onChange={event => {setDay(event.target.value);setPages([]);}} /></label>
         <label>Driver<select aria-label="Driver" value={driver} onChange={event => {setDriver(event.target.value);setPages([]);}}>
@@ -329,7 +382,7 @@ export function AdminTrips({token,vehicles,initialTripId="",liveConnected=false}
           }}>Discard changes</button>}
         </div>
       </form>
-      {error && formError && <p role="alert" className="error empty">{error}</p>}
+      {error && formError && <p role="alert" className="error empty" style={{whiteSpace:"pre-line"}}>{error}</p>}
       {drivers.error && <p role="alert" className="error empty">{drivers.error.message}</p>}
       {drivers.data?.length === 0 && <p className="empty">Create a driver account in Administration to assign trips.</p>}
     </section>

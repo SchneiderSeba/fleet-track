@@ -269,3 +269,13 @@ el estado de kilometraje permanece desconocido. Las rutas de historial
 `/odometer`, `/parts`, `/maintenance-history` paginan de a 25.
 Los registros preservan sus vehículos; la limpieza de simulación también
 protege activos con ficha técnica, odómetro, instalaciones o mantenimiento.
+
+### Dispatch document compliance (V39)
+Each organization independently sets expired and unknown/missing document handling to OFF,
+WARN or BLOCK. Defaults OFF; dates are UTC calendar dates, valid through their expiry day.
+The preflight and assignment/reassignment use the later of current date and planned
+arrival. All recorded driver LICENSE and vehicle PERMIT/DOCUMENT records are evaluated;
+missing record or expiry is unknown, not expired. WARN requires a matching review
+acknowledgement; BLOCK rejects server-side. Organization locks serialize policy and record
+edits with dispatch; no document file content is accessed. This is a dispatch-time check,
+not evidence of document authenticity or a replacement for operational follow-up.

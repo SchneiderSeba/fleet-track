@@ -167,16 +167,17 @@ class TripStops {
                 r.getObject("omission_actor",Long.class)==null?null:new AdministrativeOmission(
                     r.getLong("omission_actor"),r.getObject("omission_recorded_at",OffsetDateTime.class),r.getString("omission_reason"))),id);
         // Only use fresh raw observations projected onto a non-self-crossing planned line.
+        // Distances/fractions are spheroidal metres, not Web Mercator map units.
         // Never substitute a straight line from the vehicle to its destination.
         Eta eta = db.query("""
             WITH route AS (
-                SELECT t.gps_device_id,t.started_at,ST_Transform(t.planned_route,3857) AS line
+                SELECT t.gps_device_id,t.started_at,t.planned_route::geography AS line
                 FROM trips t WHERE t.id=? AND t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL
                     AND t.planned_route IS NOT NULL AND ST_IsSimple(t.planned_route)
                     AND NOT ST_IsClosed(t.planned_route) AND NOT ST_IsEmpty(t.planned_route)
                     AND ST_YMin(t.planned_route)>-85 AND ST_YMax(t.planned_route)<85
             ), samples AS (
-                SELECT p.recorded_at,p.sequence,r.line,ST_Transform(p.point,3857) AS point
+                SELECT p.recorded_at,p.sequence,r.line,p.point::geography AS point
                 FROM route r JOIN gps_positions p ON p.device_id=r.gps_device_id
                 WHERE p.recorded_at>=r.started_at AND p.recorded_at BETWEEN now()-interval '120 seconds' AND now()
                   AND abs(ST_Y(p.point))<85

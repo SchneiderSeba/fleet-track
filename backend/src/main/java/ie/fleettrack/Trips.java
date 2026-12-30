@@ -38,11 +38,13 @@ class Trips {
     record Start(UUID browser) {}
     record Assignment(UUID id, String vehicleName, String origin, String destination,
         List<String> stops, String instructions, OffsetDateTime plannedStart, OffsetDateTime plannedArrival,
-        OffsetDateTime estimatedArrival, OffsetDateTime startedAt, OffsetDateTime arrivedAt, OffsetDateTime cancelledAt) {}
+        OffsetDateTime estimatedArrival, OffsetDateTime startedAt, OffsetDateTime arrivedAt, OffsetDateTime cancelledAt,
+        OffsetDateTime interruptedAt, String interruptionReason) {}
     record Fix(double latitude, double longitude, OffsetDateTime recordedAt) {}
     record MonitoredTrip(Assignment assignment, long driverUserId, String driverEmail, Fix lastFix, int version) {}
     record Edit(Integer version, Plan plan) {}
     record Cancel(Integer version) {}
+    record Interrupt(Integer version, String reason) {}
     record PlanForEdit(int version, Plan plan) {}
     record Change(long id, String actor, OffsetDateTime changedAt, String action, JsonNode previous, JsonNode current) {}
     private record PreparedPlan(String origin, String destination, String stops, String instructions, String route) {}
@@ -65,7 +67,8 @@ class Trips {
                 List.of(json.readValue(row.getString("stops"), String[].class)), row.getString("instructions"),
                 row.getObject("planned_start", OffsetDateTime.class), row.getObject("planned_arrival", OffsetDateTime.class),
                 row.getObject("estimated_arrival", OffsetDateTime.class), row.getObject("started_at", OffsetDateTime.class),
-                row.getObject("arrived_at", OffsetDateTime.class), row.getObject("cancelled_at", OffsetDateTime.class));
+                row.getObject("arrived_at", OffsetDateTime.class), row.getObject("cancelled_at", OffsetDateTime.class),
+                row.getObject("interrupted_at", OffsetDateTime.class), row.getString("interruption_reason"));
         } catch (JsonProcessingException error) {
             throw new java.sql.SQLException("Invalid stored trip stops", error);
         }
@@ -74,13 +77,13 @@ class Trips {
     record Cursor(OffsetDateTime plannedStart, UUID id) {}
     record Page<T>(List<T> items, Cursor next) {}
 
-    private static final String ACTIVE = "t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL";
+    private static final String ACTIVE = "t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL";
     private static final String LAST_FIX = """
             LEFT JOIN LATERAL (
                 SELECT ST_Y(p.point) AS latitude, ST_X(p.point) AS longitude, p.recorded_at
                 FROM gps_positions p
                 WHERE p.device_id=t.gps_device_id AND p.recorded_at>=t.started_at
-                  AND (t.arrived_at IS NULL OR p.recorded_at<=t.arrived_at)
+                  AND (coalesce(t.arrived_at,t.interrupted_at) IS NULL OR p.recorded_at<=coalesce(t.arrived_at,t.interrupted_at))
                 ORDER BY p.recorded_at DESC,p.sequence DESC LIMIT 1
             ) fix ON true
             """;
@@ -123,10 +126,11 @@ class Trips {
             args.add(to); args.add(from);
         }
         if (status!=null) where.append(switch(status) {
-            case "Scheduled" -> " AND t.started_at IS NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL";
+            case "Scheduled" -> " AND t.started_at IS NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL";
             case "In progress" -> " AND ("+ACTIVE+")";
             case "Arrived" -> " AND t.arrived_at IS NOT NULL AND t.cancelled_at IS NULL";
             case "Cancelled" -> " AND t.cancelled_at IS NOT NULL";
+            case "Interrupted" -> " AND t.interrupted_at IS NOT NULL";
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown trip status");
         });
         return new Filter(where.toString(),args);
@@ -280,6 +284,36 @@ class Trips {
         audit(jwt, id, "CANCELLED", before);
     }
 
+    @PostMapping("/api/admin/trips/{id}/interrupt")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void interrupt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Interrupt change) {
+        String reason=change.reason()==null?"":change.reason().strip();
+        if (change.version()==null || change.version()<0 || reason.isBlank() || reason.length()>500)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Provide the trip version and an interruption reason (1–500 characters).");
+        long actor=((Number)jwt.getClaims().get("uid")).longValue();
+        String org=lockSchedule(jwt);
+        record State(int version, boolean active, boolean interrupted, String reason, Long actor) {}
+        var state=db.query("""
+            SELECT dispatch_version,started_at IS NOT NULL AND arrived_at IS NULL AND cancelled_at IS NULL AND interrupted_at IS NULL,
+                interrupted_at IS NOT NULL,interruption_reason,interruption_actor_id
+            FROM trips WHERE organization_id=? AND id=? FOR UPDATE
+            """,(r,i)->new State(r.getInt(1),r.getBoolean(2),r.getBoolean(3),r.getString(4),r.getObject(5,Long.class)),org,id)
+            .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (state.interrupted() && state.version()==(long)change.version()+1
+                && java.util.Objects.equals(state.actor(),actor) && reason.equals(state.reason())) return;
+        if (!state.active() || state.version()!=change.version())
+            throw conflict("Only the current version of an active trip can be interrupted. Reload before continuing.");
+        String before=snapshot(org,id);
+        // Keep pending stops and equipment custody unchanged; these require their own physical evidence.
+        // The shared trip lock serializes driver arrival and stop resolution with interruption.
+        db.update("""
+            UPDATE trips SET interrupted_at=clock_timestamp(),interruption_reason=?,interruption_actor_id=?,
+                dispatch_version=dispatch_version+1 WHERE organization_id=? AND id=?
+            """,reason,actor,org,id);
+        audit(jwt,id,"INTERRUPTED",before);
+    }
+
     @GetMapping("/api/admin/trips/{id}/changes")
     List<Change> changes(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         String org = jwt.getClaimAsString("org");
@@ -334,7 +368,7 @@ class Trips {
         boolean driver = false, vehicle = false;
         for (var match : db.query("""
             SELECT driver_user_id=? AS driver_conflict,vehicle_id=? AS vehicle_conflict FROM trips
-            WHERE organization_id=? AND id<>? AND cancelled_at IS NULL AND arrived_at IS NULL
+            WHERE organization_id=? AND id<>? AND cancelled_at IS NULL AND arrived_at IS NULL AND interrupted_at IS NULL
               AND (driver_user_id=? OR vehicle_id=?) AND planned_start<? AND planned_arrival>?
             """, (row,index) -> new boolean[] {row.getBoolean(1),row.getBoolean(2)}, plan.driverUserId(),plan.vehicleId(),
             org,id,plan.driverUserId(),plan.vehicleId(),plan.plannedArrival(),plan.plannedStart())) {
@@ -370,6 +404,7 @@ class Trips {
             org,jwt.getSubject(),switch (action) {
                 case "CREATED" -> "create:trip:" + id;
                 case "CANCELLED" -> "cancel:trip:" + id;
+                case "INTERRUPTED" -> "interrupt:trip:" + id;
                 default -> "edit:trip:" + id;
             });
     }
@@ -414,8 +449,8 @@ class Trips {
     List<Assignment> assigned(@AuthenticationPrincipal Jwt jwt) {
         return db.query("SELECT " + ASSIGNMENT_COLUMNS + ASSIGNMENT_FROM + """
             WHERE t.organization_id=? AND u.email=? AND u.role='DRIVER'
-            ORDER BY (t.started_at IS NOT NULL AND t.arrived_at IS NULL) DESC,
-                (t.arrived_at IS NULL AND t.cancelled_at IS NULL) DESC,t.planned_start DESC
+            ORDER BY (t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.interrupted_at IS NULL) DESC,
+                (t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL) DESC,t.planned_start DESC
             """, (row, index) -> assignment(row), jwt.getClaimAsString("org"), jwt.getSubject());
     }
 
@@ -455,7 +490,7 @@ class Trips {
                 FROM users u,devices d
                 WHERE t.id=? AND t.organization_id=? AND u.organization_id=t.organization_id
                   AND u.id=t.driver_user_id AND u.email=? AND u.role='DRIVER'
-                  AND d.organization_id=t.organization_id AND d.id=? AND t.arrived_at IS NULL AND t.cancelled_at IS NULL
+                  AND d.organization_id=t.organization_id AND d.id=? AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL
                   AND (t.started_at IS NULL OR t.gps_device_id=d.id)
                 """, id,org,jwt.getSubject(),deviceId);
             if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip or phone unavailable");
@@ -474,7 +509,7 @@ class Trips {
             SELECT t.arrived_at IS NOT NULL FROM trips t JOIN users u
               ON u.id=t.driver_user_id AND u.organization_id=t.organization_id
             WHERE t.id=? AND t.organization_id=? AND u.email=? AND u.role='DRIVER'
-              AND t.started_at IS NOT NULL AND t.cancelled_at IS NULL
+              AND t.started_at IS NOT NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL
             FOR UPDATE OF t
             """,(r,i)->r.getBoolean(1),id,org,jwt.getSubject()).stream().findFirst()
             .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Active trip not found"));

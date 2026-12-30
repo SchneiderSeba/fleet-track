@@ -182,7 +182,7 @@ La CI de inventario ejecuta `equipment.py` en la base descartable. Prueba recupe
 
 ### Cierre de viajes y omisiones históricas
 
-CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales.
+CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales. También verifica la estimación ETA y los límites métricos de corredor, avance y velocidad tanto a latitud de Dublín como ecuatorial mediante posiciones geodésicas sintéticas.
 
 ### Ficha técnica de vehículos (V37)
 
@@ -200,6 +200,10 @@ La prueba de navegador usa Chromium/Chrome local y una API sintética:
 Recorre la administración real, reintento de estadísticas, incertidumbre
 GPS, edición de tasa, respuesta perdida/reintento de instalación tras recarga, URL individual y Atrás,
 odómetro, plan y servicio, documentos y vista móvil.
+
+The Trip stop closeout CI workflow additionally runs `integration/trip_interruption.py`
+against disposable PostGIS to verify admin-only, tenant-scoped interruption, disabled
+driver recovery, stale version checks, concurrent retries and pending-stop preservation.
 
 The Dispatch document compliance workflow runs `integration/dispatch_compliance.py`
 against disposable PostGIS: default OFF, tenant scope, inclusive expiry date, missing

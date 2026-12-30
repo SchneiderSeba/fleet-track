@@ -26,20 +26,20 @@ class TripStops {
                 String outcome, OffsetDateTime resolvedAt, String reason, OffsetDateTime nearbyUntil,
                 AdministrativeOmission administrativeOmission) {}
     record Progress(List<Stop> stops, OffsetDateTime routeEta, OffsetDateTime validUntil) {}
-    private record Trip(int version, boolean scheduled, boolean active, boolean arrived) {}
+    private record Trip(int version, boolean scheduled, boolean active, boolean arrived, boolean interrupted) {}
     private record Eta(OffsetDateTime arrival, OffsetDateTime validUntil) {}
 
     private Trip trip(Jwt jwt, UUID id, boolean driver, boolean lock) {
         return db.query("""
             SELECT t.dispatch_version,
               t.started_at IS NULL AND t.cancelled_at IS NULL,
-              t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL,
-              t.arrived_at IS NOT NULL AND t.cancelled_at IS NULL
+              t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL,
+              t.arrived_at IS NOT NULL AND t.cancelled_at IS NULL, t.interrupted_at IS NOT NULL
             FROM trips t
             JOIN users u ON u.id=t.driver_user_id AND u.organization_id=t.organization_id
             WHERE t.id=? AND t.organization_id=?
             """ + (driver ? " AND u.email=? AND u.role='DRIVER'" : "") + (lock ? " FOR UPDATE OF t" : ""),
-            (r,i) -> new Trip(r.getInt(1),r.getBoolean(2),r.getBoolean(3),r.getBoolean(4)),
+            (r,i) -> new Trip(r.getInt(1),r.getBoolean(2),r.getBoolean(3),r.getBoolean(4),r.getBoolean(5)),
             driver ? new Object[]{id,jwt.getClaimAsString("org"),jwt.getSubject()} : new Object[]{id,jwt.getClaimAsString("org")})
             .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
@@ -96,7 +96,7 @@ class TripStops {
         Trip trip=trip(jwt,id,true,true);
         if (!trip.active()) {
             // Lost acknowledgment after arrival: only an identical, already confirmed stop is a success.
-            if (trip.arrived() && sameResolution(id,ordinal,action.outcome(),reason)) return;
+            if ((trip.arrived() || trip.interrupted()) && sameResolution(id,ordinal,action.outcome(),reason)) return;
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Trip is not active.");
         }
         int updated = db.update("""
@@ -158,7 +158,7 @@ class TripStops {
                 SELECT p.point,p.recorded_at FROM gps_positions p
                 WHERE p.device_id=t.gps_device_id AND p.recorded_at>=t.started_at
                   AND p.recorded_at BETWEEN now()-interval '30 seconds' AND now()
-                  AND t.arrived_at IS NULL AND t.cancelled_at IS NULL
+                  AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL
                 ORDER BY p.recorded_at DESC,p.sequence DESC LIMIT 1
             ) fix ON true
             WHERE s.trip_id=? ORDER BY s.ordinal
@@ -167,16 +167,17 @@ class TripStops {
                 r.getObject("omission_actor",Long.class)==null?null:new AdministrativeOmission(
                     r.getLong("omission_actor"),r.getObject("omission_recorded_at",OffsetDateTime.class),r.getString("omission_reason"))),id);
         // Only use fresh raw observations projected onto a non-self-crossing planned line.
+        // Distances/fractions are spheroidal metres, not Web Mercator map units.
         // Never substitute a straight line from the vehicle to its destination.
         Eta eta = db.query("""
             WITH route AS (
-                SELECT t.gps_device_id,t.started_at,ST_Transform(t.planned_route,3857) AS line
-                FROM trips t WHERE t.id=? AND t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL
+                SELECT t.gps_device_id,t.started_at,t.planned_route::geography AS line
+                FROM trips t WHERE t.id=? AND t.started_at IS NOT NULL AND t.arrived_at IS NULL AND t.cancelled_at IS NULL AND t.interrupted_at IS NULL
                     AND t.planned_route IS NOT NULL AND ST_IsSimple(t.planned_route)
                     AND NOT ST_IsClosed(t.planned_route) AND NOT ST_IsEmpty(t.planned_route)
                     AND ST_YMin(t.planned_route)>-85 AND ST_YMax(t.planned_route)<85
             ), samples AS (
-                SELECT p.recorded_at,p.sequence,r.line,ST_Transform(p.point,3857) AS point
+                SELECT p.recorded_at,p.sequence,r.line,p.point::geography AS point
                 FROM route r JOIN gps_positions p ON p.device_id=r.gps_device_id
                 WHERE p.recorded_at>=r.started_at AND p.recorded_at BETWEEN now()-interval '120 seconds' AND now()
                   AND abs(ST_Y(p.point))<85

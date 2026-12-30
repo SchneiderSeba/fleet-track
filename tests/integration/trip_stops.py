@@ -15,6 +15,35 @@ def sql(statement):
     subprocess.run(cli+["-v","ON_ERROR_STOP=1","-qc",statement], check=True)
 
 
+def test_geographical_eta(path, token):
+    # The same metric corridor/advance/speed at 53.35 N and the equator.
+    # A northbound geodesic makes the independently projected positions unambiguous.
+    for latitude in (53.35, 0.0):
+        for offset, advance, seconds, expected in (
+                (64, 31, 10, True), (66, 31, 10, False),
+                (0, 29, 10, False), (0, 74*10, 10, True), (0, 76*10, 10, False)):
+            sql(f"""
+                DELETE FROM gps_positions WHERE device_id='stops-fixture';
+                WITH origin AS (SELECT ST_SetSRID(ST_MakePoint(-6.27,{latitude}),4326)::geography AS p)
+                UPDATE trips SET planned_route=ST_MakeLine(p::geometry,ST_Project(p,1500,0)::geometry)
+                FROM origin WHERE id='{ACTIVE}';
+                WITH origin AS (SELECT ST_SetSRID(ST_MakePoint(-6.27,{latitude}),4326)::geography AS p)
+                INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,point,speed_kmh,heading,provenance)
+                SELECT 'stops-fixture','metric-'||seq,seq,now()-make_interval(secs=>age),
+                    ST_Project(ST_Project(p,distance,0),{offset},pi()/2)::geometry,
+                    30,0,'CONFIRMED' FROM origin
+                CROSS JOIN (VALUES (1,5+{seconds},100),(2,5,100+{advance})) s(seq,age,distance);
+            """)
+            progress=api(path,token=token)
+            assert bool(progress["routeEta"]) == expected, (latitude,offset,advance,seconds,progress)
+            assert bool(progress["validUntil"]) == expected, progress
+    sql(f"""
+        DELETE FROM gps_positions WHERE device_id='stops-fixture';
+        UPDATE trips SET planned_route=ST_GeomFromText('LINESTRING(-6.27 53.35,-6.25 53.35)',4326)
+        WHERE id='{ACTIVE}'
+    """)
+
+
 def test_stops():
     admin = api("/login", {"email": EMAIL, "password": PASSWORD})["token"]
     driver = api("/login", {"email": DRIVER_EMAIL, "password": DRIVER_PASSWORD})["token"]
@@ -39,6 +68,7 @@ def test_stops():
     assert api(f"/phone/trips/{ACTIVE}",token=driver)["arrivedAt"] is None
     expect_status(409, f"/admin/trips/{ACTIVE}/stops/1/administrative-omission",{"reason":"Not closed"},admin)
     assert not api(driver_path, token=driver)["routeEta"]
+    test_geographical_eta(driver_path,driver)
     sql("""
         INSERT INTO gps_positions(device_id,event_id,sequence,recorded_at,point,speed_kmh,heading,provenance)
         SELECT 'stops-fixture','stop-fix-'||sec,sec,now()-make_interval(secs=>sec),ST_SetSRID(ST_MakePoint(lon,53.35),4326),

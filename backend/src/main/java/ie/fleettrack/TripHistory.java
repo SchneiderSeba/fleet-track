@@ -35,7 +35,7 @@ class TripHistory {
         this.efficiency = efficiency;
     }
 
-    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime arrival, JsonNode plan,
+    record Window(String device, String profile, OffsetDateTime start, OffsetDateTime closedAt, JsonNode plan,
                   TripEfficiency.Plan comparison, String revision) {}
     record Revision(String revision, String deviceId, boolean closed) {}
     record Point(double latitude, double longitude, OffsetDateTime time, Double speed,
@@ -76,7 +76,7 @@ class TripHistory {
 
     private Revision revision(Jwt jwt,UUID id,String driver) {
         return db.query("""
-            SELECT coalesce(r.version,0)::text AS revision,t.gps_device_id,t.arrived_at IS NOT NULL AS closed
+            SELECT coalesce(r.version,0)::text AS revision,t.gps_device_id,coalesce(t.arrived_at,t.interrupted_at) IS NOT NULL AS closed
             FROM trips t JOIN users u ON u.organization_id=t.organization_id AND u.id=t.driver_user_id
             LEFT JOIN trip_history_revision r ON r.trip_id=t.id
             WHERE t.id=? AND t.organization_id=?
@@ -91,7 +91,7 @@ class TripHistory {
 
     private History history(Jwt jwt, UUID id, String driver) {
         var trips = db.query("""
-            SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,ST_AsGeoJSON(t.planned_route) AS route,
+            SELECT t.gps_device_id,t.vehicle_profile,t.started_at,t.arrived_at,coalesce(t.arrived_at,t.interrupted_at) AS closed_at,ST_AsGeoJSON(t.planned_route) AS route,
                 t.organization_id,t.driver_user_id,t.planned_start,t.planned_arrival,
                 v.planned_visits,v.visited,v.skipped,v.pending,coalesce(r.version,0)::text AS revision,
                 (ST_Length(t.planned_route::geography)/1000)::numeric AS route_km,x.planned_km
@@ -108,7 +108,7 @@ class TripHistory {
             WHERE t.id=? AND t.organization_id=?
             """ + (driver == null ? "" : " AND u.email=? AND u.role='DRIVER'"),
             (row, index) -> new Window(row.getString("gps_device_id"), row.getString("vehicle_profile"),
-                row.getObject("started_at", OffsetDateTime.class), row.getObject("arrived_at", OffsetDateTime.class),
+                row.getObject("started_at", OffsetDateTime.class), row.getObject("closed_at", OffsetDateTime.class),
                 parse(row.getString("route")),new TripEfficiency.Plan(row.getString("organization_id"),id,
                     row.getLong("driver_user_id"),row.getObject("planned_start",OffsetDateTime.class),
                     row.getObject("planned_arrival",OffsetDateTime.class),row.getObject("started_at",OffsetDateTime.class),
@@ -120,7 +120,7 @@ class TripHistory {
         Window trip = trips.getFirst();
         if (trip.start() == null) return new History(List.of(),List.of(),List.of(),trip.plan(),trip.profile(),0,0,0,false,
             new Motion(0,0,0,0),efficiency.report(trip.comparison(),null,List.of(),0,null,false,false,driver == null), List.of(),new Revision(trip.revision(),trip.device(),false));
-        OffsetDateTime end = trip.arrival() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.arrival();
+        OffsetDateTime end = trip.closedAt() == null ? OffsetDateTime.now(ZoneOffset.UTC) : trip.closedAt();
         var points = db.query("""
             WITH fixes AS (
                 SELECT p.*,lag(p.recorded_at) OVER (ORDER BY p.recorded_at,p.sequence,p.event_id) AS preceding
@@ -263,7 +263,7 @@ class TripHistory {
         return new History(points,gaps,stops,trip.plan(),trip.profile(),seconds(trip.start(),end),moving,unknown,truncated,
             new Motion(moving,stopped,transition,unknownSpeed),
             efficiency.report(trip.comparison(),end,gaps,stops.size(),classified == 0 ? null : travelled,
-                missingSpeed,truncated,includeCosts), replaced,new Revision(trip.revision(),trip.device(),trip.arrival()!=null));
+                missingSpeed,truncated,includeCosts), replaced,new Revision(trip.revision(),trip.device(),trip.closedAt()!=null));
     }
 
     private static long boundaryGap(List<Gap> gaps, OffsetDateTime start, OffsetDateTime end) {

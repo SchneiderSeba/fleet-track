@@ -99,7 +99,7 @@ La limpieza elimina del backend las posiciones, señales, latidos, cola de entra
 - `GET /api/admin/trips/{id}/stops` y `GET /api/phone/trips/{id}/stops`: paradas ordenadas, resolución explícita y estimaciones opcionales. Sólo la organización y, para el conductor, su viaje asignado.
 - `PUT /api/admin/trips/{id}/stops`: reemplaza el plan de hasta 25 paradas con nombre y coordenadas, únicamente antes de la salida y con `dispatch_version` vigente. Las notas libres existentes se conservan.
 - `POST /api/phone/trips/{id}/stops/{ordinal}`: el conductor confirma `VISITED` o registra `SKIPPED` con motivo mientras el viaje está activo. GPS dentro de 75 m sólo sugiere proximidad. La app muestra como próxima la primera parada pendiente.
-- El ETA de destino proyecta las dos posiciones GPS más recientes sobre la línea planificada abierta y simple y extrapola el progreso observado. Se abstiene sin avance suficiente, con observaciones fuera del corredor, velocidad inconsistente o una última observación de 30 segundos o más. No estima tráfico, tiempo de estancia ni desvíos; si no hay evidencia suficiente la vista conserva la estimación de horario, marcada como tal.
+- El ETA de destino proyecta las dos posiciones GPS más recientes sobre la línea planificada abierta y simple y extrapola el progreso observado. La fracción de avance, la longitud y la distancia al corredor se calculan sobre geografía WGS84 (esferoide, metros reales) con PostGIS 3.5; los límites de 65 m de corredor, 30 m de avance y 75 m/s no dependen de la escala de Web Mercator. Se abstiene sin avance suficiente, con observaciones fuera del corredor, velocidad inconsistente o una última observación de 30 segundos o más. No estima tráfico, tiempo de estancia ni desvíos; si no hay evidencia suficiente la vista conserva la estimación de horario, marcada como tal.
 
 ### Fotos de Administración
 
@@ -269,6 +269,14 @@ el estado de kilometraje permanece desconocido. Las rutas de historial
 `/odometer`, `/parts`, `/maintenance-history` paginan de a 25.
 Los registros preservan sus vehículos; la limpieza de simulación también
 protege activos con ficha técnica, odómetro, instalaciones o mantenimiento.
+
+### Interrupted trips
+An administrator may explicitly interrupt the current version of an active trip using
+`POST /api/admin/trips/{id}/interrupt` with a nonblank reason (1–500 chars). V38 preserves
+the departure, GPS evidence bounded by interruption time, and pending stops; no arrival
+or equipment return is invented. The audited interruption frees the driver/vehicle active
+trip slots, including when the driver has been disabled. Identical actor/version/reason
+retries are safe; other stale or conflicting requests return 409.
 
 ### Dispatch document compliance (V39)
 Each organization independently sets expired and unknown/missing document handling to OFF,

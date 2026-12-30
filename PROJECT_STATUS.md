@@ -25,6 +25,10 @@ Estado · Implementación inicial y pruebas de integración
 
 - V36 impide cerrar un viaje con paradas localizadas pendientes mediante el bloqueo transaccional compartido del viaje. Las omisiones administrativas históricas se registran por separado sin reescribir evidencia ni resultados. CI incluye regresiones HTTP de concurrencia, reintentos, historial y organización.
 
+## ETA con distancias geográficas · 30 de diciembre de 2026
+
+- El ETA de paradas usa geometría geográfica WGS84 y distancias esferoidales, no unidades de Web Mercator. Regresiones HTTP sintéticas en dos latitudes incluyen corredor, avance y velocidad; ejecución en CI descartable. Sin producción.
+
 ## Completado
 
 - Revisión MVP, sección 3, opción 1: Work hours carga 25 jornadas por página y consulta los detalles al abrirlos. Verificado en PostgreSQL 17/PostGIS con 205 jornadas, paginación con fechas idénticas y permisos entre organizaciones. Pruebas JVM verifican una consulta de negocio por página y tres en la API de compatibilidad para 200 jornadas. Compilación de frontend y backend aprobada. Sin desplegar.

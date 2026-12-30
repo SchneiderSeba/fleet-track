@@ -182,7 +182,7 @@ La CI de inventario ejecuta `equipment.py` en la base descartable. Prueba recupe
 
 ### Cierre de viajes y omisiones históricas
 
-CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales.
+CI `trip-stop-closeout.yml` usa una pila descartable y ejecuta `trip_stops.py` con `FLEET_TEST_TRIP_STOPS=1`. Reproduce llegada bloqueada, resolución concurrente, reintentos posteriores al cierre, aislamiento y anotaciones administrativas sin modificar los resultados originales. También verifica la estimación ETA y los límites métricos de corredor, avance y velocidad tanto a latitud de Dublín como ecuatorial mediante posiciones geodésicas sintéticas.
 
 ### Ficha técnica de vehículos (V37)
 

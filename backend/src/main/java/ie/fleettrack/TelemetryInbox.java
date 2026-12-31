@@ -28,12 +28,14 @@ class TelemetryInbox {
     private final StringRedisTemplate redis;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
+    private final MyAdminTelemetry observability;
 
-    TelemetryInbox(JdbcTemplate db, StringRedisTemplate redis, TransactionTemplate tx, ObjectMapper json) {
+    TelemetryInbox(JdbcTemplate db, StringRedisTemplate redis, TransactionTemplate tx, ObjectMapper json, MyAdminTelemetry observability) {
         this.db = db;
         this.redis = redis;
         this.tx = tx;
         this.json = json;
+        this.observability = observability;
     }
 
     /** Ingress and quarantine both participate in the callback's existing transaction. */
@@ -42,11 +44,12 @@ class TelemetryInbox {
         try {
             normalized = json.valueToTree(TelemetryPosition.read(position));
         } catch (TelemetryPosition.Invalid invalid) {
-            db.update("""
+            int inserted = db.update("""
                 INSERT INTO telemetry_inbox(device_id,event_id,payload,rejected_at,failure_reason)
                 SELECT id,?,?::jsonb,clock_timestamp(),? FROM devices WHERE id=?
                 ON CONFLICT DO NOTHING
                 """, event, position.toString(), invalid.getMessage(), device);
+            if(inserted>0)afterCommitMetric(()->observability.positionIngress(true));
             return;
         }
         int inserted = db.update("""
@@ -55,12 +58,22 @@ class TelemetryInbox {
             """, event, position.toString(), normalized.toString(), device);
         if (inserted > 0) TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
+                observability.positionIngress(false);
                 try {
                     redis.opsForStream().add(StreamRecords.string(Map.of("device",device,"event",event)).withStreamKey(STREAM));
+                    observability.dependency("redis","up");
                 } catch (DataAccessException unavailable) {
                     // Redis is a hint; PostgreSQL contains the committed event.
+                    observability.dependency("redis","down");
                 }
             }
+        });
+    }
+
+    // Never claim a rolled-back insert/rejection or count an idempotent retry.
+    private void afterCommitMetric(Runnable metric){
+        if(observability.enabled())TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
+            @Override public void afterCommit(){metric.run();}
         });
     }
 
@@ -81,14 +94,20 @@ class TelemetryInbox {
                     stream.delete(STREAM, entry.getId());
                 }
             }
+            observability.dependency("redis","up");
         } catch (DataAccessException unavailable) {
+            observability.dependency("redis","down");
             // Recover from the durable inbox when Redis is unavailable.
         }
-        db.query("""
+        List<Key> pending;
+        try{pending=db.query("""
             SELECT device_id,event_id FROM telemetry_inbox
             WHERE processed_at IS NULL AND rejected_at IS NULL AND next_attempt_at<=now()
             ORDER BY next_attempt_at,delivered_at,device_id,event_id LIMIT 200
-            """, (rs, row) -> new Key(rs.getString(1),rs.getString(2))).forEach(this::processSafely);
+            """, (rs, row) -> new Key(rs.getString(1),rs.getString(2)));
+            observability.dependency("db","up");
+        }catch(DataAccessException unavailable){observability.dependency("db","down");throw unavailable;}
+        pending.forEach(this::processSafely);
     }
 
     private void processSafely(Key key) {
@@ -151,10 +170,11 @@ class TelemetryInbox {
     }
 
     private void reject(Key key, String reason) {
-        db.update("""
+        int rejected=db.update("""
             UPDATE telemetry_inbox SET rejected_at=clock_timestamp(),attempts=attempts+1,
                 last_attempt_at=clock_timestamp(),failure_reason=? WHERE device_id=? AND event_id=?
             """, reason,key.device(),key.event());
+        if(rejected>0)afterCommitMetric(observability::positionRejected);
     }
 
     record Diagnostic(String deviceId, String eventId, OffsetDateTime receivedAt, int attempts,

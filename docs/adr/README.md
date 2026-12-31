@@ -22,3 +22,5 @@ Cada ADR describe el contexto, la decisión propuesta, sus consecuencias y la ev
 - [0012 · Cuentas de demo y alta nominal](0012-demo-provisioning.md)
 
 - [0013 · Aislamiento de eventos GPS](0013-telemetry-inbox-isolation.md)
+
+- [0014 — Telemetría operativa agregada mediante lectura opt-in](0014-myadmin-operational-telemetry.md)

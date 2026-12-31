@@ -218,3 +218,12 @@ The Trips dispatch board includes Licence and vehicle document policy. Select in
 off/warn/block modes for dated expirations and unknown/missing records, then Save policy.
 Assign/edit reviews warnings and requires acknowledgement; blocking violations prevent
 assignment with the affected document titles and dates.
+
+
+## MyAdmin Cloud
+El proxy permite exclusivamente `GET /internal/telemetry`, sin query, a la
+lectura opt-in de agregados del backend. Aplica límites de frecuencia/conexión
+y no reenvía cuerpo, cookies, clave de dispositivo u otras cabeceras del cliente
+(aparte del Bearer de monitoreo). El resto de `/internal/` continúa devolviendo
+404, sin dominio adicional para backend ni servicios privados. No hay
+modificación de la UI, ni secretos en frontend. Ver [configuración backend](../backend/README.md).

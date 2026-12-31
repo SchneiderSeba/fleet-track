@@ -208,3 +208,17 @@ driver recovery, stale version checks, concurrent retries and pending-stop prese
 The Dispatch document compliance workflow runs `integration/dispatch_compliance.py`
 against disposable PostGIS: default OFF, tenant scope, inclusive expiry date, missing
 and unknown states, warning acknowledgement, create and edit guard.
+
+
+## MyAdmin Cloud · comprobaciones locales
+- `mvn test` en backend verifica lectura exacta, autorización independiente,
+  agregados acumulados, caducidad de latencia, y ausencia de etiquetas privadas.
+- Prueba PostgreSQL opt-in: definir `FLEET_MYADMIN_TEST_JDBC_URL` con URL
+  PostgreSQL **descartable, localhost exclusivamente**, `FLEET_MYADMIN_TEST_PGUSER`
+  y `FLEET_MYADMIN_TEST_PGPASSWORD`; ejecutar
+  `mvn -Dtest=TelemetryInboxMetricsPostgresTest test`. Crea y borra su esquema
+  sintético separado; confirma commit, rollback, reintentos y cuarentenas.
+- `NGINX_BINARY=/ruta/nginx python3 tests/integration/myadmin_proxy.py` verifica
+  el archivo real de Nginx con servidor local sintético, ruta exacta,
+  rechazo de rutas privadas/método/query, solo Bearer y límite de frecuencia.
+  No contacta producción.

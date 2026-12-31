@@ -233,3 +233,15 @@ probaron registros de producción ni odómetros físicos.
 - Organization-level dispatch compliance (V39): configurable expired/unknown policy,
   warning acknowledgement, server-side blocking on assignment and edits, independent
   tenant settings and disposable HTTP regression.
+
+
+## Telemetría operativa agregada para MyAdmin Cloud · 31 de diciembre de 2026
+
+- Lectura HTTPS opt-in de agregados acumulados y latencia reciente, con
+  instancia/UUID y token máquina independiente, sin consultas ni trabajo nuevo.
+- GPS recibido/descartado se contabiliza solo tras transacciones durables,
+  deduplicadas y verificadas; no se exportan rutas reales, identidades o datos GPS.
+- Nginx expone exclusivamente la ruta de lectura, conservando el resto de
+  servicios internos protegidos. Sin cambios de migraciones ni producción.
+
+- Validado localmente: 19 pruebas Java 21 con PostgreSQL 17.12 descartable (incluye deduplicación, rollback y cuarentena), una prueba adicional HTTP/Tomcat con cadena OAuth real, Nginx 1.26.3 con servidor sintético y muestra aceptada por el esquema de MyAdmin. No se ejecutó la pila completa de Docker Compose/PostGIS ni dispositivos físicos; no se modificó producción.

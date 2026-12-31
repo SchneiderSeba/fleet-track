@@ -37,7 +37,7 @@ El procesador deduplica por dispositivo y evento. Guarda el punto y marca la ent
 - `POST /api/login` devuelve un JWT y el tipo de usuario. `DRIVER` usa `/api/phone/**`. `ADMIN` consulta y administra la flota. El backend valida que la cuenta sigue activa y conserva el tipo de la sesión.
 - `GET /api/admin/drivers` lista las cuentas `DRIVER` activas. La asignación de vehículos o viajes usa el ID de esa cuenta.
 - `GET /api/vehicles` devuelve vehículos y su última lectura. `GET /api/vehicles/{id}/history` acepta `from` y `to` y devuelve puntos ordenados, señales e intentos. Sin fechas usa las 24 horas anteriores al último punto. Devuelve hasta 10.000 puntos e indica si el intervalo se truncó.
-- `/internal/**` usa una clave de servicio y queda fuera del proxy público. `/ws` envía avisos de refresco. El contenido de la flota se consulta por REST con los permisos de la sesión.
+- `/internal/**` usa una clave de servicio y queda fuera del proxy público, excepto la lectura agregada opt-in de MyAdmin descrita abajo. `/ws` envía avisos de refresco. El contenido de la flota se consulta por REST con los permisos de la sesión.
 - `/api/admin/trips` permite crear y monitorear viajes de la organización. `/api/phone/trips` lista los viajes de la cuenta autenticada y permite registrar salida y llegada. El teléfono que inicia el viaje es la fuente de las posiciones del viaje.
 - `GET /api/admin/trips/{id}/history` y `GET /api/phone/trips/{id}/history` devuelven el historial del dispositivo asociado entre la salida y la llegada. El conductor solo puede leer su viaje. Se devuelven hasta 20.000 puntos y se indica si se alcanzó el límite.
 
@@ -287,3 +287,58 @@ missing record or expiry is unknown, not expired. WARN requires a matching revie
 acknowledgement; BLOCK rejects server-side. Organization locks serialize policy and record
 edits with dispatch; no document file content is accessed. This is a dispatch-time check,
 not evidence of document authenticity or a replacement for operational follow-up.
+
+
+## MyAdmin Cloud · telemetría operativa opt-in
+
+El colector controla la frecuencia de `GET /internal/telemetry` mediante HTTPS en
+el host frontend existente. Se publica exclusivamente esa ruta a través de
+Nginx; el backend, Traccar, Redis y demás rutas internas siguen privados.
+No hay agente push, llamada al colector, sondeo agregado añadido, tarea nueva
+ni consulta SQL de telemetría. Se activa solo en el backend con variables secretas:
+
+| Variable | Uso |
+| --- | --- |
+| `MYADMIN_TELEMETRY_ENABLED` | `true` para activar (por defecto 404) |
+| `MYADMIN_TELEMETRY_READ_TOKEN` | Bearer aleatorio independiente, 32–256 caracteres alfanuméricos, _ y -; jamás igual a claves Fleet/Traccar/DB ni en frontend |
+| `MYADMIN_TELEMETRY_ENVIRONMENT` | production (por defecto), test, development |
+| `MYADMIN_TELEMETRY_VERSION` | Versión publicada o unknown |
+| `RAILWAY_GIT_COMMIT_SHA` | SHA de despliegue o unknown |
+| `MYADMIN_TELEMETRY_LATENCY_WINDOW_SECONDS` | 60 por defecto; 30–3600 |
+
+`TelemetryReadFilter` autentica la solicitud máquina antes de JWT, con comparación
+constante de hashes, independiente de las claves de negocio. 404 si está
+deshabilitado/método o query no permitidos, 401 sin token, JSON 200 no-store con
+token válido. Ningún JWT, clave de GPS, cookie o cabecera de usuario autoriza
+telemetría. El colector usa exclusivamente `Authorization: Bearer <secret>`.
+No hay cambios a los permisos de negocio ni de organización.
+
+`MyAdminTelemetry` produce `schema_version:1`, aplicación fleettrack,
+servicio backend, `batch_id` UUID por lectura, `instance_id` UUID por proceso,
+`counter_mode:"cumulative"`, `captured_at` UTC en milisegundos, versión/commit,
+`interval_seconds` ventana de latencia. Contadores acumulados se restan solo
+entre lecturas de la misma instancia; nunca se reinician al consultar.
+`requests_total`, `errors_total`, `requests_4xx`, `requests_5xx` cuentan
+respuestas API, health e internas existentes (excluyen la propia consulta).
+Las rutas registradas son plantillas explícitas, no URLs reales; rutas de
+teléfono y cualquier patrón no permitido cuentan únicamente en el agregado.
+Los percentiles p50/p95/p99 son límites superiores de histograma aproximado,
+ventana con resolución 10s; se omiten cuando no hay muestras recientes o p99
+supera 600.000ms. `uptime_seconds`, `memory_bytes` (heap), `threads`,
+`db_connections_active` y `db_connections_max` (MXBean Hikari) son gauges,
+no contadores. El pool no implica estado saludable.
+
+`gps_positions_received` cuenta nuevas entradas únicas durables del inbox
+confirmadas tras commit, incluidas las que se ponen en cuarentena al recibir.
+`gps_positions_discarded` cuenta nuevas cuarentenas al recibir y transiciones
+terminales de entradas antiguas al procesar; puede exceder received en una
+instancia por pendientes de una anterior. Reintentos idempotentes, rollback,
+reenvíos sin identidad de evento o generación descartada antes del inbox no
+se contabilizan. No equivale a puntos válidos persistidos ni estima posiciones
+perdidas. Las transacciones, deduplicación, confirmación y reintentos GPS no
+cambian. Dependencias db y redis reflejan observaciones recientes de las
+operaciones de drenaje existentes, unknown sin evidencia; no se consulta
+Traccar ni reconstrucción, ni se añaden consultas de viajes/vehículos activos.
+No se exportan coordenadas, dispositivos, IDs de conductor, vehículo, cuenta u
+organización, fotos, trayectos, direcciones, URLs reales, headers o cuerpos.
+Los agregados de servicio viven en memoria y se pierden al reiniciar.

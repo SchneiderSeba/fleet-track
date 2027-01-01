@@ -149,6 +149,22 @@ entrar con la misma cuenta permite sincronizar las lecturas pendientes. Después
 de entrar, retomá manualmente **Start sharing** para capturar lecturas nuevas.
 Otra cuenta en el mismo teléfono no puede abrir esa cola.
 
+### Ediciones concurrentes de cuentas
+
+En **Administration → Users**, el formulario conserva la revisión de la
+cuenta al abrir **Edit**, aunque la lista se actualice mientras se escribe.
+Si otro administrador guarda o revoca sesiones antes, el servidor devuelve
+409: se descarta el formulario (también cualquier contraseña introducida),
+se actualiza el listado y se debe abrir de nuevo la ficha y revisar sus
+valores actuales antes de guardar. No hay reintento automático de la edición
+rechazada. Si no se puede actualizar, **Retry users** recupera la lista; no se
+puede editar desde esos datos obsoletos. La creación de usuarios no requiere
+revisión previa. Los clientes que todavía no reciben la revisión del backend
+no habilitan **Edit** para cuentas existentes.
+
+Prueba de dos sesiones de navegador con API sintética:
+`CHROMIUM_PATH=/path/to/chromium npm run test:account-revision`.
+
 ### Qué cuenta usar
 
 Las cuentas de ejemplo solo funcionan en la demo explícita. Para administrar

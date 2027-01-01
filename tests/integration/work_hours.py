@@ -75,7 +75,7 @@ def test_work_hours():
     next_id=str(uuid.uuid4())
     api('/phone/work-hours/start',{'id':next_id},driver)
     user=next(u for u in api('/admin/users',token=admin) if u['email']==email)
-    expect_status(409,f"/admin/users/{user['id']}",{'email':email,'role':'ADMIN'},admin,method='PUT')
+    expect_status(409,f"/admin/users/{user['id']}",{'email':email,'role':'ADMIN','accountRevision':user['account_revision']},admin,method='PUT')
     expect_status(409,f'/admin/work-hours/{next_id}',change,admin,method='PUT')
     api(f'/phone/work-hours/{next_id}/stop',{'endedAt':dt.datetime.now(dt.timezone.utc).isoformat(),
         'gpsPermissionDenied':True},driver)

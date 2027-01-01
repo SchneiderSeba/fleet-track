@@ -4,7 +4,7 @@ import os
 import time
 import uuid
 
-from phone_gps import api, expect_status, EMAIL, PASSWORD, DRIVER_PASSWORD
+from phone_gps import account_revision, api, expect_status, EMAIL, PASSWORD, DRIVER_PASSWORD
 
 
 def test_phone_identity():
@@ -19,6 +19,7 @@ def test_phone_identity():
     def put_user(user, email):
         api(f"/admin/users/{user}", {
             "email": email, "password": DRIVER_PASSWORD, "role": "DRIVER", "enabled": True,
+            **({"accountRevision": account_revision(user, admin)} if user != "new" else {}),
         }, admin, "PUT")
 
     def login(email):

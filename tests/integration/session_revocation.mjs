@@ -24,8 +24,11 @@ const login = (email,password,expected) => request("/login",undefined,{email,pas
 const root = (await login(rootEmail,rootPassword)).token;
 const driverEmail = `session-driver-${randomUUID()}@example.test`;
 const adminEmail = `session-admin-${randomUUID()}@example.test`;
-const changeUser = (id,email,role,enabled,newPassword) =>
-  request("/admin/users/"+id,root,{email,role,enabled,password:newPassword},"PUT",200);
+const changeUser = async (id,email,role,enabled,newPassword) => {
+  const accountRevision = id === "new" ? undefined :
+    (await request("/admin/users",root)).find(row=>String(row.id)===String(id)).account_revision;
+  return request("/admin/users/"+id,root,{email,role,enabled,password:newPassword,accountRevision},"PUT",200);
+};
 await changeUser("new",driverEmail,"DRIVER",true,password);
 await changeUser("new",adminEmail,"ADMIN",true,password);
 

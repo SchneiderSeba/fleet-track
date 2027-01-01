@@ -6,7 +6,7 @@ import { FleetRecordAdmin } from "./FleetRecords";
 import { VehicleProfile } from "./VehicleProfile";
 
 type Asset = { card_photo_revision?: string; id: string | number; name?: string; fleet_id?: string; driver_user_id?: number;
-  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; phone_tracker?: boolean; tracker_revoked_at?: string; enabled?: boolean };
+  legacy_driver_name?: string; registration?: string; make?: string; model?: string; email?: string; role?: "ADMIN" | "DRIVER"; vehicle_id?: string; vehicle_name?: string; automatic_link?: boolean; phone_tracker?: boolean; tracker_revoked_at?: string; enabled?: boolean; account_revision?: number };
 const tabs = ["fleets", "vehicles", "devices", "users"] as const;
 const labels = {fleets: "Fleets", vehicles: "Vehicles", devices: "Devices", users: "Users"};
 type Tab = typeof tabs[number];
@@ -53,8 +53,17 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
   }
 
   function show(item?: Asset) {
+    if (tab === "users" && item && !userEditable(item)) {
+      setMessage("Refresh Users to load the account revision before editing.");
+      return;
+    }
     setPhotoTarget(undefined); setRecordTarget(undefined); setEditing(item);
     setSelectedDriverId(String(item?.driver_user_id ?? "")); setFormOpen(true); setMessage("");
+  }
+
+  // Never send a newer query-cache version with fields from an older form.
+  function userEditable(item: Asset) {
+    return list.isSuccess && !list.isFetching && Number.isInteger(item.account_revision) && item.account_revision! >= 0;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -64,7 +73,10 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
     const body = {
       ...fields,
       ...(tab === "vehicles" && { driverUserId: fields.driverUserId ? Number(fields.driverUserId) : null }),
-      ...(tab === "users" && { enabled: fields.enabled === "true" }),
+      ...(tab === "users" && {
+        enabled: fields.enabled === "true",
+        ...(editing && { accountRevision: editing.account_revision }),
+      }),
     };
     const id = editing?.id ?? (tab === "users" ? "new" : fields.id);
     setBusy(true);
@@ -76,10 +88,21 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
       setFormOpen(false);
       setMessage("Saved.");
     } catch (error) {
-      setMessage((error as Error).message);
-      if (tab === "vehicles" && error instanceof ApiError && [400, 409].includes(error.status)) {
-        // Refresh stale choices but don't silently reset the driver's selection.
-        await client.invalidateQueries({queryKey: ["admin", "drivers"]});
+      if (tab === "users" && editing && error instanceof ApiError && error.status === 409) {
+        // A conflict must not be retried with a refreshed revision and stale
+        // values. Discard the edit (including any password) and require review.
+        setFormOpen(false);
+        setEditing(undefined);
+        const refreshed = await list.refetch();
+        setMessage(refreshed.isSuccess
+          ? `${error.message} Reopen the account to review its current fields.`
+          : `${error.message} Refresh failed; retry the user list before editing.`);
+      } else {
+        setMessage((error as Error).message);
+        if (tab === "vehicles" && error instanceof ApiError && [400, 409].includes(error.status)) {
+          // Refresh stale choices but don't silently reset the driver's selection.
+          await client.invalidateQueries({queryKey: ["admin", "drivers"]});
+        }
       }
     }
     finally { setBusy(false); }
@@ -101,6 +124,8 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
     setBusy(true); setMessage("");
     try {
       await api(`/admin/users/${encodeURIComponent(String(item.id))}/revoke-sessions`,token,{method:"POST"});
+      if (editing?.id === item.id) { setFormOpen(false); setEditing(undefined); }
+      await client.invalidateQueries({queryKey:["admin","users"]});
       setMessage("Sessions revoked.");
     } catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
@@ -155,7 +180,7 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
         setPhotoTarget(undefined); setTab(item); setFormOpen(false); setMessage(""); setRecordTarget(undefined);
         if(item==="vehicles")openVehicle();else clearVehicleRoute();
       }}>{labels[item]}</button>)}</div>
-    {formOpen && !(tab === "vehicles" && editing) && <form key={String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
+    {formOpen && !(tab === "vehicles" && editing) && <form key={tab === "users" ? `${editing?.id ?? "new"}:${editing?.account_revision ?? "new"}` : String(editing?.id ?? "new")} className="settings" onSubmit={submit}>
       {tab !== "users" && !editing && <label>Identifier<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" /></label>}
       {tab === "fleets" && <label>Name<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>}
       {tab === "vehicles" && vehicleOptions()}
@@ -177,7 +202,9 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
         label:recordTarget.name || recordTarget.email || String(recordTarget.id)}}
       close={() => setRecordTarget(undefined)} />}
     {message && <p className="empty" role="status">{message}</p>}
-    {list.isError && <p className="empty error">{list.error.message}</p>}
+    {list.isError && <p className="empty error">{list.error.message}{tab === "users" && <>
+      {" "}<button type="button" className="secondary" disabled={list.isFetching || busy} onClick={() => void list.refetch()}>Retry users</button>
+    </>}</p>}
     {!list.data?.length && !list.isError && <p className="empty">{list.isPending ? "Loading…" : "No records yet."}</p>}
     {photoTarget && <form className="settings" onSubmit={event => {
       event.preventDefault();
@@ -222,8 +249,9 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
             <button type="button" className="secondary" disabled={busy} onClick={() => {setFormOpen(false);setMessage("");}}>Cancel</button></div>
           {message && <p role="status" className="error">{message}</p>}
         </form> :         <div className="admin-card-actions">
-          <button type="button" className="secondary" disabled={busy || item.automatic_link || item.phone_tracker} onClick={() => show(item)}
-            title={item.automatic_link ? "Managed by the driver’s vehicle assignment" : undefined}>Edit</button>
+          <button type="button" className="secondary" disabled={busy || item.automatic_link || item.phone_tracker || (tab === "users" && !userEditable(item))} onClick={() => show(item)}
+            title={item.automatic_link ? "Managed by the driver’s vehicle assignment" :
+              tab === "users" && !userEditable(item) ? "A current account revision is required" : undefined}>Edit</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => {
             setFormOpen(false); setRecordTarget(undefined); setMessage(""); setPhotoTarget(item);
           }}>{item.card_photo_revision ? "Change photo" : "Add photo"}</button>

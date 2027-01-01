@@ -226,6 +226,32 @@ contiene posiciones ni resultados. Las sesiones siguen verificándose por
 lote cada 3,5 s y se invalidan cuando caducan o se revocan. Un ping del
 protocolo mantiene viva la conexión inactiva.
 
+El lector de revisiones nunca escribe al socket: cada sesión admitida tiene un
+buzón propio con como máximo una escritura en curso, un `ready` inicial, una
+invalidación pendiente y un ping reemplazable. Las invalidaciones pendientes
+unen temas y dispositivos; si el alcance de historial es desconocido, supera
+100 IDs o incluye un identificador de más de 256 caracteres, se envía
+`devices:null` para invalidar el historial completo. No se pierde un aviso
+pendiente ni se acumula un historial de eventos. `ready` siempre precede a
+`change`; las lecturas REST siguen siendo la fuente de verdad.
+
+Las escrituras y los cierres se ejecutan por sesión en hilos virtuales de Java 21,
+sin I/O bajo el bloqueo del buzón. Se mantiene el límite de 250 sesiones,
+incluyendo las que cierran con una escritura en curso. El [timeout nativo de
+Tomcat](https://tomcat.apache.org/tomcat-10.1-doc/web-socket-howto.html) limita
+cada escritura bloqueante (incluido el ping) a 2 s y acorta el cierre a 2 s.
+Ante un fallo de transporte solo se cierra esa sesión (1011), el navegador
+vuelve a conectar y `ready` provoca la resincronización REST existente. La
+revocación o expiración descarta todo lo pendiente y cierra con 1008; una trama
+que ya entró al transporte no puede recuperarse. No cambia el contrato JSON,
+la autenticación, las rutas REST ni el esquema de base de datos.
+
+`LiveUpdatesTest` comprueba el aislamiento de una escritura y un cierre
+bloqueados, la unión de alcances, la revocación, el límite de admisión, los
+fallos de transporte/handshake y la configuración del timeout.
+`LiveUpdatesHttpIntegrationTest` usa Tomcat real con autenticación y revisiones
+sintéticas para validar el protocolo, alcance de organización y reconexión.
+
 **Paginación de alertas (V30).** Los endpoints existentes `GET /api/admin/alerts` y `GET /api/admin/alerts/inventory` se conservan para clientes antiguos. Los nuevos endpoints `/page` de ambos admiten `status=all|open|closed`, `limit=1..100` (25 por defecto) y un cursor compuesto `beforeAt` + `beforeId`. Devuelven `{items,next,openCount}`: el filtro es anterior al límite, el orden cronológico descendente con UUID desempata sin truncar fechas y el total de abiertas es independiente del filtro y de la página. Ambos resultados comparten una lectura consistente y se limitan a la organización autenticada. V30 agrega índices de paginación sin cambiar registros históricos.
 
 **Historial de inventario paginado (V32).** `GET /api/admin/inventory/movements/page` admite `locationId` opcional, `limit=1..100` (25 por defecto) y `beforeId` exclusivo. Devuelve `{items,nextBeforeId}`, con cursor decimal en texto y `null` al final. Aplica la organización del administrador y la ubicación antes del límite; el orden es por ID descendente, incluso con fechas empatadas. Una ubicación ajena no devuelve registros. V32 agrega un índice sin reescribir datos. El snapshot anterior conserva sus 100 movimientos por defecto; `includeMovements=false` evita esa consulta redundante para la UI paginada.

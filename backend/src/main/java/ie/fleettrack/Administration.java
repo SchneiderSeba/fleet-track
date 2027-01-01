@@ -106,10 +106,23 @@ class Administration {
                     " (organization_id,id,name) VALUES (?,?,?) ON CONFLICT(organization_id,id) DO UPDATE SET name=excluded.name",
                     org, id, label(asset.name()));
                 case VEHICLES -> {
-                    if (asset.driverUserId() != null && db.queryForList("""
-                        SELECT id FROM users WHERE organization_id=? AND id=? AND role='DRIVER' FOR SHARE
-                        """, Long.class,org,asset.driverUserId()).isEmpty()) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a driver account from this organization");
+                    if (asset.driverUserId() != null) {
+                        // The organization lock also serializes account disablement; row locking
+                        // protects this check through commit even against a direct account update.
+                        var driver = db.queryForList("""
+                            SELECT enabled FROM users WHERE organization_id=? AND id=? AND role='DRIVER' FOR SHARE
+                            """, Boolean.class,org,asset.driverUserId());
+                        if (driver.isEmpty()) {
+                            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a driver account from this organization");
+                        }
+                        // Preserving an existing disabled driver's assignment is allowed for
+                        // vehicle metadata edits. A new or changed assignment must be active.
+                        if (!driver.getFirst() && !Boolean.TRUE.equals(db.queryForObject("""
+                            SELECT EXISTS (SELECT 1 FROM vehicles WHERE organization_id=? AND id=? AND driver_user_id=?)
+                            """, Boolean.class,org,id,asset.driverUserId()))) {
+                            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Driver is no longer active. Choose an active driver or Unassigned.");
+                        }
                     }
                     db.update("""
                         INSERT INTO vehicles(organization_id,id,name,fleet_id,driver_user_id,registration,make,model)

@@ -195,7 +195,12 @@ La estructura no cambia rutas, diseño ni permisos.
 
 En Administration → Vehicles → Edit, los campos de identificación y asignación
 se editan dentro de la propia tarjeta, con Save/Cancel. Los selectores de flota
-y conductor deben estar confirmados antes de enviar cambios. Vehicle profile
+y conductor deben estar confirmados antes de enviar cambios. Si un conductor
+se deshabilita con el formulario abierto, el servidor rechaza la nueva asignación,
+se refresca el selector y se conserva la selección inválida hasta elegir un
+conductor activo o **Unassigned** (sin perder nombre ni demás datos). El
+conductor ya asignado puede conservarse aunque se haya deshabilitado, o retirarse
+explícitamente. Vehicle profile
 abre una vista exclusiva con URL de vehículo (navegación Atrás y recarga conservan la selección), con foto, ficha técnica y edición del consumo L/h,
 comparativas de km observados (Day/Week/Month, Europe/Dublin), odómetro manual,
 historial paginado de repuestos instalados y mantenimiento preventivo con

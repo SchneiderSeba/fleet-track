@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { AdminPhoto } from "./AdminPhoto";
 import { FleetRecordAdmin } from "./FleetRecords";
 import { VehicleProfile } from "./VehicleProfile";
@@ -21,6 +21,7 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
   const [photoTarget,setPhotoTarget] = useState<Asset>();
   const [editing, setEditing] = useState<Asset>();
   const [formOpen, setFormOpen] = useState(false);
+  const [selectedDriverId, setSelectedDriverId] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
@@ -51,11 +52,14 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
     finally { setBusy(false); }
   }
 
-  function show(item?: Asset) { setPhotoTarget(undefined); setRecordTarget(undefined); setEditing(item); setFormOpen(true); setMessage(""); }
+  function show(item?: Asset) {
+    setPhotoTarget(undefined); setRecordTarget(undefined); setEditing(item);
+    setSelectedDriverId(String(item?.driver_user_id ?? "")); setFormOpen(true); setMessage("");
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (tab === "vehicles" && (!fleets.isSuccess || !drivers.isSuccess || fleets.isFetching || drivers.isFetching))) return;
+    if (busy || (tab === "vehicles" && !vehicleOptionsReady)) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget).entries());
     const body = {
       ...fields,
@@ -71,7 +75,13 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
       await client.invalidateQueries({queryKey: ["trip-drivers"]});
       setFormOpen(false);
       setMessage("Saved.");
-    } catch (error) { setMessage((error as Error).message); }
+    } catch (error) {
+      setMessage((error as Error).message);
+      if (tab === "vehicles" && error instanceof ApiError && [400, 409].includes(error.status)) {
+        // Refresh stale choices but don't silently reset the driver's selection.
+        await client.invalidateQueries({queryKey: ["admin", "drivers"]});
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -115,17 +125,24 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
     <label>Model<input name="model" maxLength={80} defaultValue={editing?.model ?? ""} /></label>
     <label>Fleet<select name="fleetId" defaultValue={editing?.fleet_id ?? ""}><option value="">Unassigned</option>
       {fleets.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-    <label>Driver account<select name="driverUserId" defaultValue={editing?.driver_user_id ?? ""}><option value="">Unassigned</option>
-      {editing?.driver_user_id && !drivers.data?.some(item => item.id === editing.driver_user_id) &&
-        <option value={editing.driver_user_id}>Currently assigned driver</option>}
+    <label>Driver account<select name="driverUserId" value={selectedDriverId}
+      onChange={event => setSelectedDriverId(event.target.value)}><option value="">Unassigned</option>
+      {editing?.driver_user_id && !drivers.data?.some(item => String(item.id) === String(editing.driver_user_id)) &&
+        <option value={editing.driver_user_id}>Currently assigned driver (not active)</option>}
+      {selectedDriverId && !driverSelectionValid &&
+        <option value={selectedDriverId} disabled>Selected driver is no longer available</option>}
       {drivers.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.email}</option>)}</select>
+      {!driverSelectionValid && <small role="status">Choose an active driver or Unassigned before saving.</small>}
       {editing?.legacy_driver_name && !editing.driver_user_id && <small>Previous driver record · {editing.legacy_driver_name}</small>}
     </label>
   </>;
-  const vehicleOptionsReady = fleets.isSuccess && drivers.isSuccess && !fleets.isFetching && !drivers.isFetching;
+  const driverSelectionValid = selectedDriverId === "" || selectedDriverId === String(editing?.driver_user_id ?? "") ||
+    !!drivers.data?.some(item => String(item.id) === selectedDriverId);
+  const vehicleChoicesLoaded = fleets.isSuccess && drivers.isSuccess && !fleets.isFetching && !drivers.isFetching;
+  const vehicleOptionsReady = vehicleChoicesLoaded && driverSelectionValid;
   const vehicleOptions = () => <>
     {fleets.data&&drivers.data&&vehicleFields()}
-    {!vehicleOptionsReady&&<p role="status">{fleets.isError || drivers.isError ? <>Unable to load fleet or driver choices. <button type="button" className="secondary"
+    {!vehicleChoicesLoaded&&<p role="status">{fleets.isError || drivers.isError ? <>Unable to load fleet or driver choices. <button type="button" className="secondary"
       onClick={() => {void fleets.refetch();void drivers.refetch();}}>Retry</button></> : "Loading fleet and driver choices…"}</p>}
   </>;
 

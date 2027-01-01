@@ -42,6 +42,11 @@ En una base descartable con Compose, carga `tests/integration/trip_organizations
 
 Dos administradores intentan reservar el mismo vehículo en intervalos cruzados, primero al crear y luego al reprogramar; debe entrar una sola solicitud y la otra debe recibir HTTP 409 con el motivo. El escenario cubre también conflicto de conductor, horarios adyacentes, versiones obsoletas, traslado a otro conductor, auditoría, cancelación, protección de viajes activos y cerrados y aislamiento por organización.
 
+## Asignación de conductores habilitados
+
+En `backend/`, definir `FLEET_DRIVER_TEST_JDBC_URL` con una base PostgreSQL **descartable, localhost exclusivamente** (`jdbc:postgresql://127.0.0.1:5432/postgres`), y opcionalmente `FLEET_DRIVER_TEST_PGUSER` / `FLEET_DRIVER_TEST_PGPASSWORD`. Ejecutar `mvn -Dtest=VehicleDriverAssignmentHttpTest test`. El test crea y borra un esquema sintético e inicia un servidor HTTP con JWT y transacciones reales. Verifica bloqueo de nuevas asignaciones a conductores inactivos, actualización de una asignación existente, desasignación, aislamiento de organización/roles, conservación del historial del vínculo telefónico y una asignación concurrente que espera un cambio de estado antes de validarse.
+En `frontend/`, `CHROMIUM_PATH=/ruta/chromium npm run test:driver-assignment` verifica el formulario real con API sintética, selección obsoleta visible y corregible, sin desasignación implícita.
+
 ## Reproducción y calidad de rutas
 
 - `npm run test:replay` en `frontend/`: precedencia GPS, cursor estimado, ausencia de marcador en desconocidos y capas reemplazadas.

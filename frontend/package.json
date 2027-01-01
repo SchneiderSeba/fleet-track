@@ -11,7 +11,8 @@
     "test:replay": "node --test tests/route-replay.test.mjs",
     "test:trip-efficiency": "node --test tests/trip-efficiency.test.mjs",
     "test:work-hours": "node --test tests/work-hours.test.mjs",
-    "test:vehicle-profile": "node --test tests/vehicle-profile-browser.mjs"
+    "test:vehicle-profile": "node --test tests/vehicle-profile-browser.mjs",
+    "test:driver-assignment": "node --test tests/driver-assignment-browser.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.66.8",

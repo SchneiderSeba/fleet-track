@@ -226,6 +226,16 @@ pruebas frontend y Chromium con API sintética, incluida recarga y Atrás en la
 URL propia del vehículo. Pendiente de revisión y despliegue autorizado; no se
 probaron registros de producción ni odómetros físicos.
 
+- Asignación de conductor activo (01/01/2027): el guardado de vehículo bloquea las
+  nuevas asignaciones a cuentas deshabilitadas bajo el bloqueo transaccional de
+  la organización. Mantiene la asignación existente para editar otros campos,
+  con desasignación explícita y sin alterar historial. El selector conserva la
+  elección obsoleta y pide corregirla tras refrescar la lista. Verificado en
+  PostgreSQL 17.12 desechable y HTTP/Tomcat con JWT (cinco casos nuevos, incluido
+  bloqueo concurrente), 25 pruebas Java en total, 25 pruebas frontend y dos
+  escenarios Chromium con API sintética. Compilaciones aprobadas. Sin cambios
+  de esquema ni producción.
+
 - Administrative trip interruption (V38): explicit terminal state and audit reason,
   historical GPS retained, active assignment released; unresolved visits and equipment
   require separate recovery. Added disposable PostGIS HTTP regression.

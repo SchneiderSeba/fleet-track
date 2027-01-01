@@ -48,7 +48,7 @@ class Administration {
 
     record Asset(String id, String name, String fleetId, Long driverUserId, String email,
                  String password, String role, String vehicleId, Boolean enabled,
-                 String registration, String make, String model) {}
+                 String registration, String make, String model, Integer accountRevision) {}
 
     @GetMapping({"/drivers", "/trip-drivers"})
     List<Map<String,Object>> drivers(@AuthenticationPrincipal Jwt jwt) {
@@ -78,7 +78,7 @@ class Administration {
                 (SELECT name FROM legacy_driver_directory d
                  WHERE d.organization_id=vehicles.organization_id AND d.id=vehicles.legacy_driver_id) AS legacy_driver_name
                 """;
-            case USERS -> "id,name,email,role,enabled";
+            case USERS -> "id,name,email,role,enabled,account_revision";
             case DEVICES -> "id,vehicle_id";
             case FLEETS -> "id,name";
         };
@@ -187,9 +187,18 @@ class Administration {
             return;
         }
         long userId = numericId(id);
-        var existingRoles = db.queryForList("SELECT role FROM users WHERE organization_id=? AND id=? FOR UPDATE",
-            String.class,org,userId);
-        if (existingRoles.contains("DRIVER") && "ADMIN".equals(user.role()) && Boolean.TRUE.equals(db.queryForObject("""
+        // Lock and compare the version of the row the editor originally loaded,
+        // not the latest list or session token. No account change on conflict.
+        var existing = db.queryForList("SELECT role,account_revision FROM users WHERE organization_id=? AND id=? FOR UPDATE",
+            org,userId);
+        if (existing.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (user.accountRevision() == null || user.accountRevision() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An account revision is required. Refresh the user list.");
+        }
+        if (!user.accountRevision().equals(existing.getFirst().get("account_revision"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This account changed since you opened it. Refresh and review before saving.");
+        }
+        if ("DRIVER".equals(existing.getFirst().get("role")) && "ADMIN".equals(user.role()) && Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (SELECT 1 FROM vehicles WHERE organization_id=? AND driver_user_id=?)
                 OR EXISTS (SELECT 1 FROM trips WHERE organization_id=? AND driver_user_id=? AND arrived_at IS NULL AND cancelled_at IS NULL AND interrupted_at IS NULL)
                 OR EXISTS (SELECT 1 FROM work_shifts WHERE organization_id=? AND user_id=? AND ended_at IS NULL)
@@ -203,9 +212,9 @@ class Administration {
                 enabled=COALESCE(?,enabled),
                 session_version=session_version + CASE WHEN ?::text IS NOT NULL OR email<>? OR role<>?
                     OR (enabled AND ?::boolean IS FALSE) THEN 1 ELSE 0 END
-            WHERE organization_id=? AND id=?
+            WHERE organization_id=? AND id=? AND account_revision=?
               AND (email<>? OR (?='ADMIN' AND email=? AND coalesce(?,true)))
-            """, email,hash,user.role(),name,name,user.enabled(),hash,email,user.role(),user.enabled(),org,userId,jwt.getSubject(),user.role(),email,user.enabled());
+            """, email,hash,user.role(),name,name,user.enabled(),hash,email,user.role(),user.enabled(),org,userId,user.accountRevision(),jwt.getSubject(),user.role(),email,user.enabled());
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 

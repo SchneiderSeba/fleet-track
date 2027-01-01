@@ -167,6 +167,33 @@ la sesión anterior con código 1008 en su próxima validación (cada 3,5 s).
 Los tokens anteriores a V21 se aceptan como versión inicial hasta la primera
 revocación o su vencimiento. No se amplía la vigencia de una hora.
 
+### Edición concurrente de cuentas (V40)
+
+`GET /api/admin/users` incluye `account_revision` (entero inicialmente 0).
+Para editar una cuenta existente, `PUT /api/admin/users/{id}` requiere
+`accountRevision` de la ficha que se abrió para editar; el alta con `new` no lo
+requiere. Una revisión ausente o inválida devuelve 400; una revisión anterior
+devuelve **409** antes de cambiar datos, sesiones, vínculos GPS o auditoría.
+El servidor bloquea la fila por organización durante la validación y exige la
+misma revisión en el UPDATE. No reutilices automáticamente la revisión nueva
+con los campos de un formulario anterior: consultá la ficha y revisá los cambios.
+Se conserva 404 para cuentas inexistentes o de otra organización y la
+protección existente frente a cambios de rol/correo/desactivación propios.
+
+La migración V40 es aditiva: conserva los usuarios, credenciales, roles y
+versiones de sesión existentes. Un trigger incrementa la revisión de edición
+también para revocaciones explícitas y cambios desde otros escritores de
+cuenta, sin modificar la lógica de V21; una edición sólo del nombre no invalida
+los tokens. Los cambios de fotos no incrementan esta revisión. Desplegá el
+backend/migración antes del frontend y recargá clientes antiguos (un PUT de
+edición sin revisión ya no puede guardar).
+
+Regresión HTTP con dos administradores reales de prueba, JWT y actualización
+V39 → V40 en PostgreSQL/PostGIS descartable:
+`FLEET_ACCOUNT_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/test FLEET_ACCOUNT_TEST_PGUSER=postgres FLEET_ACCOUNT_TEST_PGPASSWORD=... mvn -Dtest=AccountRevisionHttpTest test`.
+El test crea y elimina su esquema aislado; requiere permisos de migración y
+PostGIS disponible. Nunca utilizar bases de datos reales.
+
 ### Arranque seguro y alta nominal (V22)
 
 El modo predeterminado es `production`: no genera usuarios de demo, bloquea sus

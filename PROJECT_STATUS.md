@@ -245,3 +245,17 @@ probaron registros de producción ni odómetros físicos.
   servicios internos protegidos. Sin cambios de migraciones ni producción.
 
 - Validado localmente: 19 pruebas Java 21 con PostgreSQL 17.12 descartable (incluye deduplicación, rollback y cuarentena), una prueba adicional HTTP/Tomcat con cadena OAuth real, Nginx 1.26.3 con servidor sintético y muestra aceptada por el esquema de MyAdmin. No se ejecutó la pila completa de Docker Compose/PostGIS ni dispositivos físicos; no se modificó producción.
+
+## Edición concurrente de cuentas · 1 de enero de 2027
+
+- V40 agrega una revisión de edición independiente de la versión de sesión. El
+  PUT de cuentas existentes compara la revisión bajo bloqueo de fila y devuelve
+  409 si la ficha cambió; no reabre cuentas ni restaura roles o correos antiguos.
+- El frontend conserva la revisión del formulario, descarta el intento en
+  conflicto, actualiza usuarios y exige abrir y revisar la ficha actualizada.
+- Validación local: 21 pruebas Java (incluida migración V1–V39 con cinco cuentas
+  sintéticas y actualización V40 sin alterar sus sesiones/credenciales, HTTP
+  con JWT, accesos cruzados, dos escrituras simultáneas 200/409), compilación
+  TypeScript/Vite, dos contextos Chromium y 16 pruebas frontend de tema,
+  eficiencia, horas y GPS. No se modificó producción, no se ejecutó el
+  Compose completo; desplegar backend antes del frontend.

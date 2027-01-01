@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from phone_gps import api, expect_status, BASE, EMAIL, PASSWORD, DRIVER_EMAIL, DRIVER_PASSWORD
+from phone_gps import account_revision, api, expect_status, BASE, EMAIL, PASSWORD, DRIVER_EMAIL, DRIVER_PASSWORD
 from admin_photos import png
 
 
@@ -93,7 +93,8 @@ if __name__ == "__main__":
     expect_status(400,recovery_path,{**valid,"condition":"UNKNOWN"},admin)
     expect_status(403,recovery_path,valid,recovery_driver)
     expect_status(404,recovery_path,valid,external)
-    api(f"/admin/users/{recovery_id}",{"email":recovery_email,"role":"DRIVER","enabled":False},admin,"PUT")
+    api(f"/admin/users/{recovery_id}",{"email":recovery_email,"role":"DRIVER","enabled":False,
+        "accountRevision":account_revision(recovery_id,admin)},admin,"PUT")
     expect_status(401,"/login",{"email":recovery_email,"password":recovery_password})
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda _:api(recovery_path,valid,admin),range(2)))

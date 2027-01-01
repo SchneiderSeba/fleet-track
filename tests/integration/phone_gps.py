@@ -33,6 +33,10 @@ def expect_status(code, path, body=None, token=None, method=None):
         raise AssertionError(f"Expected HTTP {code} at {path}")
 
 
+def account_revision(user_id, admin):
+    return next(row["account_revision"] for row in api("/admin/users", token=admin) if row["id"] == user_id)
+
+
 def test_phone_gps():
     admin = api("/login", {"email": EMAIL, "password": PASSWORD})
     driver = api("/login", {"email": DRIVER_EMAIL, "password": DRIVER_PASSWORD})
@@ -179,7 +183,8 @@ def test_phone_gps():
     api(arrival, {}, token)
     assert monitored()["assignment"]["arrivedAt"] == completed["arrivedAt"]
     other_id = next(row["id"] for row in api("/admin/drivers", token=admin_token) if row["email"] == other_email)
-    api(f"/admin/users/{other_id}", {"email": other_email, "role": "DRIVER", "enabled": False},
+    api(f"/admin/users/{other_id}", {"email": other_email, "role": "DRIVER", "enabled": False,
+        "accountRevision": account_revision(other_id, admin_token)},
         admin_token, method="PUT")
     expect_status(401, "/phone/trips", token=other)
     assert all(row["id"] != other_id for row in api("/admin/drivers", token=admin_token))

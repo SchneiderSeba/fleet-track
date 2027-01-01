@@ -8,6 +8,11 @@ Estado · Implementación inicial y pruebas de integración
 
 - El job `fleet-live` separa la comprobación de paneles inactivos del reinicio y la ingesta de las pruebas GPS. Usa su propia pila descartable y una segunda organización sin telemetría previa. Distingue fallos de arranque, semilla y WebSocket; conserva la comprobación estricta de silencio y agrupamiento. Ver [pruebas](tests/README.md). No cambia servicios ni datos de producción.
 
+## Aislamiento de WebSocket · 1 de enero de 2027
+
+- El lector de revisiones ya no realiza escrituras ni cierres de sockets. Los buzones de sesión fusionan invalidaciones pendientes, conservan el orden del marcador de resincronización y tienen capacidad acotada; Tomcat limita las escrituras y el cierre. Los clientes sanos no esperan al cliente lento.
+- Verificado localmente en Java 21: siete pruebas de concurrencia, admisión, revocación y timeout sintéticos, y una de WebSocket real sobre Tomcat 10.1.49 con autenticación y revisiones sintéticas. La saturación TCP real no se indujo; no hay migración, despliegue ni cambios en producción.
+
 ## Reintentos de movimientos de inventario · 23 de diciembre de 2026
 
 - V31 y Stock: una operación UUID conserva una sola confirmación transaccional por organización y cuenta, incluidas las transferencias de dos apuntes. Al perder la respuesta, el formulario conserva la solicitud exacta en la misma pestaña para reintentar sin duplicar.

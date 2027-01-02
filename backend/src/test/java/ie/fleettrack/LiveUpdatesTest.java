@@ -3,6 +3,7 @@ package ie.fleettrack;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -90,7 +91,11 @@ class LiveUpdatesTest {
     private final List<Socket> sockets=new ArrayList<>();
 
     private Socket socket(String id, boolean blockFirst, boolean blockClose, boolean failFirst) throws Exception {
+        return socket(id,blockFirst,blockClose,failFirst,"127.0.0.1");
+    }
+    private Socket socket(String id, boolean blockFirst, boolean blockClose, boolean failFirst,String peer) throws Exception {
         var socket=new Socket(id,blockFirst,blockClose,failFirst);
+        when(socket.session.getRemoteAddress()).thenReturn(new InetSocketAddress(peer,12345));
         sockets.add(socket);
         live.afterConnectionEstablished(socket.session);
         return socket;
@@ -204,10 +209,11 @@ class LiveUpdatesTest {
     @Test void admissionBoundIncludesDisconnectedClientUntilItsWriterExits() throws Exception {
         var slow=socket("retiring",true,false,false); authenticate(slow,"alpha");
         refreshQuickly(); assertTrue(slow.firstWriteStarted.await(2,TimeUnit.SECONDS));
-        for(int i=0;i<249;i++) socket("idle-"+i,false,false,false);
+        for(int i=0;i<249;i++) authenticate(socket("active-"+i,false,false,false),"alpha");
         slow.open.set(false);
         live.afterConnectionClosed(slow.session,CloseStatus.NORMAL);
         var rejected=socket("extra",false,false,false);
+        authenticate(rejected,"alpha");
         close(rejected,CloseStatus.SERVICE_OVERLOAD);
         slow.unblock();
         // Wait for the worker to release its admission slot without relying
@@ -235,9 +241,90 @@ class LiveUpdatesTest {
         var slotsField=LiveUpdates.class.getDeclaredField("slots");
         slotsField.setAccessible(true);
         var slots=(Semaphore)slotsField.get(live);
-        assertEquals(249,slots.availablePermits());
-        live.afterConnectionClosed(existing.session,CloseStatus.NORMAL);
         assertEquals(250,slots.availablePermits());
+        var pendingField=LiveUpdates.class.getDeclaredField("pendingSlots");
+        pendingField.setAccessible(true);
+        var pending=(Semaphore)pendingField.get(live);
+        assertEquals(31,pending.availablePermits());
+        live.afterConnectionClosed(existing.session,CloseStatus.NORMAL);
+        assertEquals(32,pending.availablePermits());
+    }
+
+    @Test void pendingFloodDoesNotConsumeAuthenticatedCapacityAndPeerQuotaIsolated() throws Exception {
+        var active=socket("already-active",false,false,false);
+        authenticate(active,"alpha"); refreshQuickly(); ready(active);
+        var blocked=new ArrayList<Socket>();
+        for(int peer=1;peer<=4;peer++) for(int i=0;i<8;i++)
+            blocked.add(socket("pending-"+peer+"-"+i,false,false,false,"192.0.2."+peer));
+        var overflow=socket("overflow",false,false,false,"192.0.2.5");
+        close(overflow,CloseStatus.SERVICE_OVERLOAD);
+        // Existing authenticated sessions both send and remain eligible.
+        revisions.set(List.of(new Revision("alpha","vehicles","",1)));
+        refreshQuickly();
+        assertEquals("change",text(active).path("type").asText());
+        // A pending session that presents a valid token can still promote while
+        // all 32 pending reservations are occupied.
+        authenticate(blocked.getFirst(),"alpha");
+        refreshQuickly(); ready(blocked.getFirst());
+        var samePeer=socket("same-peer-overflow",false,false,false,"192.0.2.2");
+        close(samePeer,CloseStatus.SERVICE_OVERLOAD);
+        var otherPeer=socket("other-peer",false,false,false,"192.0.2.5");
+        authenticate(otherPeer,"beta"); refreshQuickly(); ready(otherPeer);
+    }
+
+    @Test void idleDeadlineDoesNotDependOnRefreshAndLateTokenCannotPromote() throws Exception {
+        var idle=socket("idle",false,false,false);
+        assertEquals(CloseStatus.POLICY_VIOLATION.getCode(),
+            Objects.requireNonNull(idle.closes.poll(6,TimeUnit.SECONDS)).getCode());
+        authenticate(idle,"alpha");
+        verify(decoder,never()).decode("idle");
+    }
+
+    @Test void slowAuthenticationsAreBoundedAndTimedOutWithoutBlockingActiveSessions() throws Exception {
+        var active=socket("healthy",false,false,false); authenticate(active,"alpha");
+        refreshQuickly(); ready(active);
+        var entered=new CountDownLatch(4); var release=new CountDownLatch(1);
+        when(decoder.decode(startsWith("slow-auth"))).thenAnswer(i->{
+            entered.countDown();
+            release.await(8,TimeUnit.SECONDS);
+            return Jwt.withTokenValue(i.getArgument(0)).header("alg","HS256").subject("fixture")
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(10)).claim("org","alpha").claim("role","ADMIN").build();
+        });
+        var slow=new ArrayList<Socket>();
+        try (var tasks=Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                for(int i=0;i<4;i++) {
+                    var socket=socket("slow-auth-"+i,false,false,false);
+                    slow.add(socket);
+                    tasks.submit(()->live.handleTextMessage(socket.session,new TextMessage(socket.session.getId())));
+                }
+                assertTrue(entered.await(2,TimeUnit.SECONDS));
+                var extra=socket("extra-auth",false,false,false);
+                live.handleTextMessage(extra.session,new TextMessage("extra-auth"));
+                close(extra,CloseStatus.SERVICE_OVERLOAD);
+                verify(decoder,never()).decode("extra-auth");
+                // Duplicate frame while a validation is running cannot consume another permit.
+                live.handleTextMessage(slow.getFirst().session,new TextMessage("duplicate"));
+                verify(decoder,never()).decode("duplicate");
+                revisions.set(List.of(new Revision("alpha","vehicles","",1))); refreshQuickly();
+                assertEquals("change",text(active).path("type").asText());
+                for(var socket:slow)
+                    assertEquals(1008,Objects.requireNonNull(socket.closes.poll(6,TimeUnit.SECONDS)).getCode());
+            } finally {release.countDown();}
+        }
+        var recovered=socket("recovered",false,false,false); authenticate(recovered,"alpha");
+        refreshQuickly(); ready(recovered);
+        for(var socket:slow) assertEquals(0,socket.writes.get());
+    }
+
+    @Test void upgradeRateUsesBoundedPeerAndGlobalWindows() {
+        long time=TimeUnit.SECONDS.toNanos(100);
+        for(int i=0;i<30;i++) assertTrue(live.allowUpgrade("192.0.2.1",time));
+        assertFalse(live.allowUpgrade("192.0.2.1",time));
+        for(int peer=2;peer<=4;peer++) for(int i=0;i<30;i++)
+            assertTrue(live.allowUpgrade("192.0.2."+peer,time));
+        assertFalse(live.allowUpgrade("192.0.2.5",time),"Distributed attempts also have a bounded window");
+        assertTrue(live.allowUpgrade("192.0.2.1",time+TimeUnit.SECONDS.toNanos(10)));
     }
 
     @Test void nativeTransportHasAnActualWriteAndCloseTimeout() throws Exception {

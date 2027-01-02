@@ -116,6 +116,37 @@ class LiveUpdatesHttpIntegrationTest {
         fail("No ready marker from the real Tomcat session");
     }
 
+    @Test void realUpgradeRejectsFullPeerEvenWithForgedForwardingHeaders()throws Exception{
+        var pending=new ArrayList<Connected>();
+        var http=HttpClient.newHttpClient();
+        var uri=URI.create("ws://127.0.0.1:"+port+"/ws");
+        try(var active=connect("beta-already-active")){
+            waitReady(active);
+            for (int i=0;i<8;i++) {
+                var listener=new Listener();
+                var ws=http.newWebSocketBuilder().header("X-Forwarded-For","192.0.2."+i)
+                    .buildAsync(uri,listener).get(2,TimeUnit.SECONDS);
+                pending.add(new Connected(ws,listener));
+            }
+            var error=assertThrows(ExecutionException.class,()->http.newWebSocketBuilder()
+                .header("X-Forwarded-For","198.51.100.10").buildAsync(uri,new Listener()).get(2,TimeUnit.SECONDS));
+            var handshake=assertInstanceOf(java.net.http.WebSocketHandshakeException.class,error.getCause());
+            assertEquals(429,handshake.getResponse().statusCode());
+
+            var first=pending.getFirst();
+            first.socket.sendText("alpha-promote",true).get(2,TimeUnit.SECONDS);
+            waitReady(first);
+            try(var recovered=connect("beta-recovered")){
+                waitReady(recovered);
+            }
+            revision.incrementAndGet();
+            live.refresh();
+            var text=first.listener.text.poll(2,TimeUnit.SECONDS);
+            assertNotNull(text);
+            assertEquals("change",new ObjectMapper().readTree(text).path("type").asText());
+        } finally {pending.forEach(Connected::close);}
+    }
+
     @Test void actualWebSocketKeepsProtocolAndRevocationAcrossReconnect()throws Exception{
         try(var a=connect("alpha-revoke");var b=connect("beta-admin")){
             waitReady(a); waitReady(b);

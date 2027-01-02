@@ -264,8 +264,19 @@ pendiente ni se acumula un historial de eventos. `ready` siempre precede a
 `change`; las lecturas REST siguen siendo la fuente de verdad.
 
 Las escrituras y los cierres se ejecutan por sesión en hilos virtuales de Java 21,
-sin I/O bajo el bloqueo del buzón. Se mantiene el límite de 250 sesiones,
-incluyendo las que cierran con una escritura en curso. El [timeout nativo de
+sin I/O bajo el bloqueo del buzón. Se mantienen 250 plazas para sesiones
+autenticadas (incluidas las que cierran con una escritura en curso), separadas
+de 32 conexiones pendientes de autenticar. Solo se permiten 8 pendientes por
+par TCP; el proxy inverso comparte su cuota, no se confía en cabeceras
+`Forwarded` ni `X-Forwarded-For` del cliente. El handshake limita a 30 intentos
+por par y 120 globales por ventana de 10 s (HTTP 429); la comprobación de cuenta
+admite hasta 4 intentos simultáneos y uno por conexión. Las conexiones sin
+autenticar tienen un plazo de 4 s independiente del lector de revisiones;
+las que agotan una cuota después del upgrade reciben 1013. Una validación
+en curso conserva su plaza hasta terminar incluso si el socket ya cerró.
+Los intentos no autenticados no ocupan las plazas de administradores
+verificados; una inundación distribuida puede hacer esperar brevemente a
+nuevos clientes mientras se libera la cola pendiente. El [timeout nativo de
 Tomcat](https://tomcat.apache.org/tomcat-10.1-doc/web-socket-howto.html) limita
 cada escritura bloqueante (incluido el ping) a 2 s y acorta el cierre a 2 s.
 Ante un fallo de transporte solo se cierra esa sesión (1011), el navegador
@@ -276,7 +287,9 @@ la autenticación, las rutas REST ni el esquema de base de datos.
 
 `LiveUpdatesTest` comprueba el aislamiento de una escritura y un cierre
 bloqueados, la unión de alcances, la revocación, el límite de admisión, los
-fallos de transporte/handshake y la configuración del timeout.
+fallos de transporte/handshake y la configuración del timeout. También verifica
+saturación de ambos grupos, límites por par y global, y expiración independiente
+de conexiones pendientes y de autenticaciones lentas.
 `LiveUpdatesHttpIntegrationTest` usa Tomcat real con autenticación y revisiones
 sintéticas para validar el protocolo, alcance de organización y reconexión.
 

@@ -13,6 +13,11 @@ Estado · Implementación inicial y pruebas de integración
 - El lector de revisiones ya no realiza escrituras ni cierres de sockets. Los buzones de sesión fusionan invalidaciones pendientes, conservan el orden del marcador de resincronización y tienen capacidad acotada; Tomcat limita las escrituras y el cierre. Los clientes sanos no esperan al cliente lento.
 - Verificado localmente en Java 21: siete pruebas de concurrencia, admisión, revocación y timeout sintéticos, y una de WebSocket real sobre Tomcat 10.1.49 con autenticación y revisiones sintéticas. La saturación TCP real no se indujo; no hay migración, despliegue ni cambios en producción.
 
+## Admisión WebSocket independiente · 2 de enero de 2027
+
+- 250 plazas autenticadas separadas de 32 pendientes; límites por par TCP, de frecuencia de handshake y de verificaciones simultáneas. El plazo de autenticación de 4 s no depende del lector de revisiones. Se conserva el aislamiento por organización, los buzones y los timeouts de transporte.
+- 13/13 pruebas locales Java 21 aprobadas, incluidas dos conexiones HTTP WebSocket reales contra Tomcat (cuota por par, 429 pese a cabeceras reenviadas, promoción, aislamiento y recuperación). Saturación y autenticación lenta se simularon sin carga real de red ni datos de producción.
+
 ## Reintentos de movimientos de inventario · 23 de diciembre de 2026
 
 - V31 y Stock: una operación UUID conserva una sola confirmación transaccional por organización y cuenta, incluidas las transferencias de dos apuntes. Al perder la respuesta, el formulario conserva la solicitud exacta en la misma pestaña para reintentar sin duplicar.

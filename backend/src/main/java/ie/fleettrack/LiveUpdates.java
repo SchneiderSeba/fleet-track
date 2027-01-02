@@ -2,12 +2,19 @@ package ie.fleettrack;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletRequestWrapper;
+import java.net.InetSocketAddress;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -16,12 +23,22 @@ import org.springframework.web.socket.*;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.config.annotation.*;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.socket.server.HandshakeInterceptor;
 
 @Configuration
 @EnableWebSocket
 class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     private static final TextMessage READY = new TextMessage("{\"type\":\"ready\"}");
     private static final int MAX_CLIENTS = 250;
+    private static final int MAX_PENDING = 32;
+    private static final int MAX_PENDING_PER_PEER = 8;
+    private static final int MAX_AUTH_CHECKS = 4;
+    private static final int MAX_RATE_PEERS = 1024;
+    private static final int MAX_UPGRADES_PER_PEER = 30;
+    private static final int MAX_UPGRADES_GLOBAL = 120;
+    private static final long RATE_WINDOW_NS = TimeUnit.SECONDS.toNanos(10);
+    private static final long AUTH_TIMEOUT_MS = 4_000;
+    private static final String PEER = LiveUpdates.class.getName()+".peer";
     private static final int MAX_HISTORY_DEVICES = 100;
     private static final int MAX_DEVICE_ID_LENGTH = 256;
     private static final long SEND_TIMEOUT_MS = 2_000;
@@ -66,18 +83,30 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     // never authentication/DB queries, serialization, or socket I/O.
     private static final class Client {
         final WebSocketSession session;
-        final Instant started=Instant.now();
+        final String peer;
+        final long startedNs=System.nanoTime();
+        ScheduledFuture<?> deadline;
+        boolean authenticating, authenticatedSlot;
         Jwt token;
         boolean readyQueued, pendingReady, pendingPing, writing, terminal, retired;
         Change pendingChange;
         CloseStatus closeRequested;
-        Client(WebSocketSession session) { this.session=session; }
+        Client(WebSocketSession session,String peer) { this.session=session; this.peer=peer; }
     }
     private record Snapshot(Client client, Jwt token) {}
     private record ChangeKey(String topic,String subject) {}
 
     private final ConcurrentHashMap<String,Client> clients = new ConcurrentHashMap<>();
+    // Pending sockets never borrow capacity reserved for authenticated admins.
     private final Semaphore slots = new Semaphore(MAX_CLIENTS);
+    private final Semaphore pendingSlots = new Semaphore(MAX_PENDING);
+    private final Semaphore authChecks = new Semaphore(MAX_AUTH_CHECKS);
+    private final Map<String,Integer> pendingByPeer = new HashMap<>();
+    private record RateWindow(long start,int count) {}
+    private final Map<String,RateWindow> upgradesByPeer = new HashMap<>();
+    private RateWindow globalUpgrades = new RateWindow(0,0);
+    private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1,
+        Thread.ofPlatform().daemon().name("fleet-ws-deadline").factory());
     private final Object admission = new Object();
     private boolean stopping;
 
@@ -96,23 +125,100 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
 
     LiveUpdates(JwtDecoder decoder, AccountAccess accounts, NamedParameterJdbcTemplate db, ObjectMapper json) {
         this.decoder=decoder; this.accounts=accounts; this.db=db; this.json=json;
+        deadlines.setRemoveOnCancelPolicy(true);
     }
 
     @Override public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(this, "/ws");
+        registry.addHandler(this, "/ws").addInterceptors(new HandshakeInterceptor() {
+            @Override public boolean beforeHandshake(ServerHttpRequest request,ServerHttpResponse response,
+                    WebSocketHandler handler,Map<String,Object> attributes) {
+                String peer=transportPeer(request);
+                if (!allowUpgrade(peer,System.nanoTime())) {
+                    response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
+                    return false;
+                }
+                attributes.put(PEER,peer);
+                return true;
+            }
+            @Override public void afterHandshake(ServerHttpRequest request,ServerHttpResponse response,
+                    WebSocketHandler handler,Exception failure) {}
+        });
+    }
+
+    // Use the physical peer rather than caller-controlled Forwarded headers.
+    // Behind a reverse proxy the limit is shared by that proxy's connections.
+    private static String transportPeer(ServerHttpRequest request) {
+        if (request instanceof ServletServerHttpRequest servlet) {
+            ServletRequest raw=servlet.getServletRequest();
+            while (raw instanceof ServletRequestWrapper wrapper) raw=wrapper.getRequest();
+            return raw.getRemoteAddr();
+        }
+        return peerAddress(request.getRemoteAddress());
+    }
+
+    private static String peerAddress(InetSocketAddress address) {
+        return address==null ? "unknown" : address.getAddress()==null
+            ? address.getHostString() : address.getAddress().getHostAddress();
+    }
+
+    // Fixed windows and a bounded peer table limit unauthenticated upgrade
+    // attempts (including failed handshakes) before allocating a WebSocket.
+    boolean allowUpgrade(String peer,long now) {
+        synchronized (admission) {
+            if (stopping || pendingSlots.availablePermits()==0
+                || pendingByPeer.getOrDefault(peer,0)>=MAX_PENDING_PER_PEER) return false;
+            if (now-globalUpgrades.start()>=RATE_WINDOW_NS || globalUpgrades.count()==0)
+                globalUpgrades=new RateWindow(now,0);
+            if (globalUpgrades.count()>=MAX_UPGRADES_GLOBAL) return false;
+            var peerWindow=upgradesByPeer.get(peer);
+            if (peerWindow==null || now-peerWindow.start()>=RATE_WINDOW_NS) {
+                if (peerWindow==null && upgradesByPeer.size()>=MAX_RATE_PEERS) {
+                    upgradesByPeer.values().removeIf(window->now-window.start()>=RATE_WINDOW_NS);
+                    if (upgradesByPeer.size()>=MAX_RATE_PEERS) return false;
+                }
+                peerWindow=new RateWindow(now,0);
+            }
+            if (peerWindow.count()>=MAX_UPGRADES_PER_PEER) return false;
+            upgradesByPeer.put(peer,new RateWindow(peerWindow.start(),peerWindow.count()+1));
+            globalUpgrades=new RateWindow(globalUpgrades.start(),globalUpgrades.count()+1);
+            return true;
+        }
     }
 
     @Override public void afterConnectionEstablished(WebSocketSession session) throws Exception {
         session.setTextMessageSizeLimit(4096);
         configureTransportTimeouts(session);
+        String peer=session.getAttributes().get(PEER) instanceof String trusted ? trusted : peerAddress(session.getRemoteAddress());
         synchronized (admission) {
-            if (!stopping && slots.tryAcquire()) {
-                if (clients.putIfAbsent(session.getId(),new Client(session))==null) return;
-                slots.release();
+            if (!stopping && pendingByPeer.getOrDefault(peer,0)<MAX_PENDING_PER_PEER
+                && pendingSlots.tryAcquire()) {
+                var client=new Client(session,peer);
+                if (clients.putIfAbsent(session.getId(),client)==null) {
+                    pendingByPeer.merge(peer,1,Integer::sum);
+                    // The authentication deadline is independent of the DB
+                    // refresh cycle and cannot be extended by partial frames.
+                    client.deadline=deadlines.schedule(()->expirePending(client),AUTH_TIMEOUT_MS,TimeUnit.MILLISECONDS);
+                    return;
+                }
+                pendingSlots.release();
             }
         }
         // Rejected upgrades never enter the scheduled reader or writer pool.
         session.close(CloseStatus.SERVICE_OVERLOAD);
+    }
+
+    private void expirePending(Client client) {
+        synchronized (client) {
+            if (!client.terminal && client.token==null) fail(client,CloseStatus.POLICY_VIOLATION);
+        }
+    }
+
+    // Called under admission: promotion and retirement release precisely the
+    // same peer reservation. Cancelled timers do not accumulate in the queue.
+    private void releasePending(Client client) {
+        pendingSlots.release();
+        pendingByPeer.compute(client.peer,(peer,count)->count==null || count==1 ? null : count-1);
+        if (client.deadline!=null) client.deadline.cancel(false);
     }
 
     // Spring Boot runs embedded Tomcat. Configure its actual blocking write
@@ -134,19 +240,48 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
         var client = clients.get(session.getId());
         if (client == null || client.session!=session) return;
         synchronized (client) {
-            if (client.terminal || client.token!=null) return;
+            if (client.terminal || client.token!=null || client.authenticating) return;
+            // Each connection gets one authentication attempt. Keep the
+            // expensive JWT/account checks independently bounded so pending
+            // sockets cannot occupy every database connection.
+            if (!authChecks.tryAcquire()) {
+                fail(client,CloseStatus.SERVICE_OVERLOAD);
+                return;
+            }
+            client.authenticating=true;
         }
         try {
             var token = decoder.decode(message.getPayload());
-            if (!"ADMIN".equals(token.getClaimAsString("role")) || !accounts.current(token)) {
-                close(new Snapshot(client,null),CloseStatus.POLICY_VIOLATION);
+            if (!eligible(token,Instant.now()) || !"ADMIN".equals(token.getClaimAsString("role")) || !accounts.current(token)) {
+                fail(client,CloseStatus.POLICY_VIOLATION);
                 return;
             }
             synchronized (client) {
-                if (!client.terminal && client.token==null) client.token=token;
+                if (client.terminal) return;
+                if (System.nanoTime()-client.startedNs>=TimeUnit.MILLISECONDS.toNanos(AUTH_TIMEOUT_MS)) {
+                    fail(client,CloseStatus.POLICY_VIOLATION);
+                    return;
+                }
+                synchronized (admission) {
+                    if (!stopping && slots.tryAcquire()) {
+                        client.authenticatedSlot=true;
+                        releasePending(client);
+                        client.token=token;
+                        return;
+                    }
+                }
+                fail(client,CloseStatus.SERVICE_OVERLOAD);
             }
         } catch (JwtException | IllegalArgumentException rejected) {
-            close(new Snapshot(client,null),CloseStatus.POLICY_VIOLATION);
+            fail(client,CloseStatus.POLICY_VIOLATION);
+        } catch (RuntimeException unavailable) {
+            fail(client,CloseStatus.SERVER_ERROR);
+        } finally {
+            authChecks.release();
+            synchronized (client) {
+                client.authenticating=false;
+                if (client.terminal && !client.writing) retire(client);
+            }
         }
     }
 
@@ -174,7 +309,7 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
     void refresh() {
         var snapshot=new ArrayList<Snapshot>();
         for (Client client : clients.values()) synchronized (client) {
-            if (!client.terminal) snapshot.add(new Snapshot(client,client.token));
+            if (!client.terminal && client.token!=null) snapshot.add(new Snapshot(client,client.token));
         }
         try {
             refresh(snapshot);
@@ -191,9 +326,7 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
         var valid = accounts.current(snapshot.stream().filter(c->eligible(c.token(),now)).map(Snapshot::token).distinct().toList());
         var groups = new HashMap<String,List<Snapshot>>();
         for (Snapshot view : snapshot) {
-            if (view.token()==null) {
-                if (view.client.started.plusSeconds(10).isBefore(now)) close(view,CloseStatus.POLICY_VIOLATION);
-            } else if (!valid.contains(view.token())) close(view,CloseStatus.POLICY_VIOLATION);
+            if (!valid.contains(view.token())) close(view,CloseStatus.POLICY_VIOLATION);
             else groups.computeIfAbsent(view.token().getClaimAsString("org"),k->new ArrayList<>()).add(view);
         }
 
@@ -340,14 +473,21 @@ class LiveUpdates extends TextWebSocketHandler implements WebSocketConfigurer {
 
     private void retire(Client client) {
         if (client.retired) return;
-        client.retired=true;
         client.writing=false;
+        // A closed socket whose auth check still runs keeps its pending slot
+        // until that check returns, bounding in-flight work during timeouts.
+        if (client.authenticating) return;
+        client.retired=true;
         clients.remove(client.session.getId(),client);
-        slots.release();
+        synchronized (admission) {
+            if (client.authenticatedSlot) slots.release();
+            else releasePending(client);
+        }
     }
 
     @PreDestroy void shutdown() {
         synchronized (admission) { stopping=true; }
+        deadlines.shutdownNow();
         clients.values().forEach(client->fail(client,CloseStatus.GOING_AWAY));
         writers.shutdown();
         try {

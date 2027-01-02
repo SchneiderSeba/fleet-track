@@ -181,6 +181,13 @@ con los campos de un formulario anterior: consultá la ficha y revisá los cambi
 Se conserva 404 para cuentas inexistentes o de otra organización y la
 protección existente frente a cambios de rol/correo/desactivación propios.
 
+`DELETE /api/admin/users/{id}?accountRevision=N` exige la misma revisión de la
+cuenta revisada y confirmada. Una revisión ausente o inválida devuelve 400;
+una versión obsoleta devuelve 409 y no borra ni registra la acción. La fila
+se bloquea y se comprueba por organización antes de eliminar. Se conserva 404
+para cuentas inexistentes, ajenas o la propia. No se altera el contrato de
+borrado de otros recursos, ni se agrega una migración.
+
 La migración V40 es aditiva: conserva los usuarios, credenciales, roles y
 versiones de sesión existentes. Un trigger incrementa la revisión de edición
 también para revocaciones explícitas y cambios desde otros escritores de

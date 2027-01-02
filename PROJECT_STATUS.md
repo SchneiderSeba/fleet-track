@@ -274,3 +274,8 @@ probaron registros de producción ni odómetros físicos.
   TypeScript/Vite, dos contextos Chromium y 16 pruebas frontend de tema,
   eficiencia, horas y GPS. No se modificó producción, no se ejecutó el
   Compose completo; desplegar backend antes del frontend.
+
+## Baja concurrente de cuentas · 2 de enero de 2027
+
+- DELETE de usuarios requiere la revisión de la ficha vigente y bloquea la fila por organización. No borra ni audita al detectar un cambio. El navegador consulta la ficha antes de confirmar, muestra identidad, rol y estado y exige una nueva acción ante 409.
+- Verificado con Java 21 y HTTP real contra PostgreSQL 17.12/PostGIS descartable: las 40 migraciones, dos administradores concurrentes (sólo una mutación gana), revisión ausente/obsoleta, permisos y baja propia. Compilación TypeScript/Vite, 36 pruebas unitarias frontend y 2 pruebas Chromium aprobadas. No se modificó producción ni se ejecutó Compose completo; desplegar backend antes del frontend.

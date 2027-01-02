@@ -227,3 +227,5 @@ and unknown states, warning acknowledgement, create and edit guard.
   el archivo real de Nginx con servidor local sintético, ruta exacta,
   rechazo de rutas privadas/método/query, solo Bearer y límite de frecuencia.
   No contacta producción.
+
+Las pruebas de cuentas verifican la precondición de edición y baja: el DELETE de un usuario requiere el parámetro `accountRevision` de la ficha vigente.

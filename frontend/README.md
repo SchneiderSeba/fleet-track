@@ -160,7 +160,14 @@ valores actuales antes de guardar. No hay reintento automático de la edición
 rechazada. Si no se puede actualizar, **Retry users** recupera la lista; no se
 puede editar desde esos datos obsoletos. La creación de usuarios no requiere
 revisión previa. Los clientes que todavía no reciben la revisión del backend
-no habilitan **Edit** para cuentas existentes.
+no habilitan **Edit** ni **Delete** para cuentas existentes.
+
+**Delete** actualiza primero el listado y exige revisar la ficha actual si la
+revisión cambió desde que se hizo clic. La confirmación incluye correo, rol y
+estado; se envía la revisión exacta confirmada. Si otro administrador modifica
+la cuenta antes del DELETE, el servidor devuelve 409 y sólo se actualiza el
+listado: no se reintenta automáticamente. Se requiere una nueva confirmación.
+Si no se puede actualizar, no es posible borrar desde la ficha obsoleta.
 
 Prueba de dos sesiones de navegador con API sintética:
 `CHROMIUM_PATH=/path/to/chromium npm run test:account-revision`.

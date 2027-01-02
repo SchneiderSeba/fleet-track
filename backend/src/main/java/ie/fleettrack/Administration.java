@@ -272,7 +272,8 @@ class Administration {
 
     @DeleteMapping("/{type}/{id}")
     @Transactional
-    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String type, @PathVariable String id) {
+    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String type, @PathVariable String id,
+                @RequestParam(required=false) Integer accountRevision) {
         Tracking.requireAdmin(jwt);
         Resource resource = Resource.parse(type);
         String org = jwt.getClaimAsString("org");
@@ -290,9 +291,29 @@ class Administration {
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Revoke the tracker to preserve its history");
         }
         try {
-            int changed = resource == Resource.USERS
-                ? db.update("DELETE FROM users WHERE organization_id=? AND id=? AND email<>?", org,numericId(id),jwt.getSubject())
-                : db.update("DELETE FROM " + resource.table() + " WHERE organization_id=? AND id=?", org,id);
+            int changed;
+            if (resource == Resource.USERS) {
+                if (accountRevision == null || accountRevision < 0)
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An account revision is required. Refresh the user list.");
+                long accountId=numericId(id);
+                // The caller must delete the exact account version reviewed.
+                // Keep the row lock through deletion and audit, even if a
+                // concurrent editor bypasses the organization-level lock.
+                var existing=db.queryForList("""
+                    SELECT email,account_revision FROM users WHERE organization_id=? AND id=? FOR UPDATE
+                    """,org,accountId);
+                if (existing.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                var account=existing.getFirst();
+                // Preserve the self-delete prohibition regardless of a concurrent email change.
+                if (account.get("email").equals(jwt.getSubject())
+                    || (jwt.getClaim("uid") instanceof Number actor && actor.longValue()==accountId))
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                if (!accountRevision.equals(account.get("account_revision")))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This account changed since you reviewed it. Refresh and review before deleting.");
+                changed=db.update("DELETE FROM users WHERE organization_id=? AND id=? AND account_revision=?",
+                    org,accountId,accountRevision);
+            } else changed=db.update("DELETE FROM " + resource.table() + " WHERE organization_id=? AND id=?", org,id);
             if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         } catch (DataIntegrityViolationException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This resource is in use", conflict);

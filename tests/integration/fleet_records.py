@@ -115,7 +115,8 @@ def test_fleet_records():
     api(f"/admin/devices/{device}", token=admin, method="DELETE")
     api(f"/admin/vehicles/{vehicle}", token=admin, method="DELETE")
     api(f"/admin/fleets/{fleet}", token=admin, method="DELETE")
-    api(f"/admin/users/{user_id}", token=admin, method="DELETE")
+    revision = next(user["account_revision"] for user in api("/admin/users", token=admin) if user["id"] == user_id)
+    api(f"/admin/users/{user_id}?accountRevision={revision}", token=admin, method="DELETE")
     print("Fleet records passed: CRUD, expiry, private attachments, assignments and access boundaries.")
 
 

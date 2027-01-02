@@ -109,14 +109,54 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
   }
 
   async function remove(item: Asset) {
-    if (!window.confirm(`Delete ${item.name || item.email || item.id}?`)) return;
+    if (busy) return;
+    const users = tab === "users";
+    if (users && !userEditable(item)) {
+      setMessage("Refresh Users to load the account revision before deleting.");
+      return;
+    }
+    setBusy(true); setMessage("");
     try {
-      await api(`/admin/${tab}/${encodeURIComponent(String(item.id))}`, token, {method: "DELETE"});
+      let reviewed = item;
+      if (users) {
+        // Refresh before asking for destructive confirmation. Never silently
+        // approve deletion of a different version than the card that was clicked.
+        const refreshed = await list.refetch();
+        if (!refreshed.isSuccess) {
+          setMessage("Refresh failed; retry the user list before deleting.");
+          return;
+        }
+        const current = refreshed.data?.find(row => row.id === item.id);
+        if (!current) { setMessage("This account no longer exists."); return; }
+        if (!Number.isInteger(current.account_revision) || current.account_revision !== item.account_revision) {
+          if (editing?.id === item.id) { setFormOpen(false); setEditing(undefined); }
+          setMessage("This account changed. Review its current fields and select Delete again.");
+          return;
+        }
+        reviewed = current;
+      }
+      const description = users
+        ? `${reviewed.name || reviewed.email || reviewed.id} (${reviewed.email}, ${reviewed.role}, ${reviewed.enabled === false ? "Disabled" : "Active"})`
+        : reviewed.name || reviewed.email || reviewed.id;
+      if (!window.confirm(`Delete ${description}?`)) return;
+      const revision = users ? `?accountRevision=${reviewed.account_revision}` : "";
+      await api(`/admin/${tab}/${encodeURIComponent(String(reviewed.id))}${revision}`, token, {method: "DELETE"});
+      if (editing?.id === item.id) { setFormOpen(false); setEditing(undefined); }
+      if (photoTarget?.id === item.id) setPhotoTarget(undefined);
+      if (recordTarget?.id === item.id) setRecordTarget(undefined);
       await client.invalidateQueries({queryKey: ["admin"]});
       await client.invalidateQueries({queryKey: ["vehicles"]});
       await client.invalidateQueries({queryKey: ["trip-drivers"]});
       setMessage("Deleted.");
-    } catch (error) { setMessage((error as Error).message); }
+    } catch (error) {
+      if (users && error instanceof ApiError && [404, 409].includes(error.status)) {
+        if (editing?.id === item.id) { setFormOpen(false); setEditing(undefined); }
+        const refreshed = await list.refetch();
+        setMessage(refreshed.isSuccess
+          ? `${error.message} Review the current user list before deleting again.`
+          : `${error.message} Refresh failed; retry the user list before deleting.`);
+      } else setMessage((error as Error).message);
+    } finally { setBusy(false); }
   }
 
   async function revokeSessions(item: Asset) {
@@ -267,7 +307,8 @@ export function Administration({token,scope,vehicleRoute,openVehicle,closeVehicl
           {item.phone_tracker
             ? <button type="button" className="secondary" disabled={busy || !!item.tracker_revoked_at}
                 onClick={() => void revokeTracker(item)}>Revoke tracker</button>
-            : <button type="button" className="secondary" disabled={busy || item.automatic_link}
+            : <button type="button" className="secondary" disabled={busy || item.automatic_link || (tab === "users" && !userEditable(item))}
+                title={tab === "users" && !userEditable(item) ? "A current account revision is required" : undefined}
                 onClick={() => void remove(item)}>Delete</button>}
         </div>}
       </article>;

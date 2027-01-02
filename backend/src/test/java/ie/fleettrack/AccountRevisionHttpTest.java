@@ -185,5 +185,43 @@ class AccountRevisionHttpTest {
         send("PUT","/admin/users/new",first,Map.of("email","created@example.test","role","DRIVER","password",PASSWORD),200);
         var createdId=Objects.requireNonNull(fixture.db.queryForObject("SELECT id FROM users WHERE email='created@example.test'",Long.class));
         assertEquals(0,user(first,createdId).path("account_revision").asInt(-1));
+
+        // Deleting an account needs the same optimistic precondition as editing.
+        String remove="/admin/users/"+createdId;
+        var beforeDelete=user(first,createdId);
+        int beforeAudit=auditCount();
+        send("DELETE",remove,first,null,400);
+        send("DELETE",remove+"?accountRevision=-1",first,null,400);
+        send("DELETE",remove+"?accountRevision=0",external,null,404);
+        send("DELETE",remove+"?accountRevision=0",driver,null,403);
+        long firstId=Objects.requireNonNull(fixture.db.queryForObject("SELECT id FROM users WHERE email='first@example.test'",Long.class));
+        send("DELETE","/admin/users/"+firstId+"?accountRevision=0",first,null,404);
+        assertEquals(beforeAudit,auditCount());
+
+        var changed=fields(beforeDelete);
+        changed.put("email","reviewed-delete@example.test");
+        changed.put("role","ADMIN");
+        send("PUT",remove,second,changed,200);
+        send("DELETE",remove+"?accountRevision=0",first,null,409);
+        var reviewed=user(first,createdId);
+        assertEquals("reviewed-delete@example.test",reviewed.path("email").asText());
+        assertEquals("ADMIN",reviewed.path("role").asText());
+        assertEquals(beforeAudit+1,auditCount());
+
+        // Concurrent write and delete of exactly one revision: only one wins.
+        var rename=fields(reviewed);rename.put("name","Race winner");
+        var updateResult=http.sendAsync(request("PUT",remove,second,rename),HttpResponse.BodyHandlers.ofString());
+        var deleteResult=http.sendAsync(request("DELETE",remove+"?accountRevision=1",first,null),HttpResponse.BodyHandlers.ofString());
+        int updateStatus=updateResult.get(15,TimeUnit.SECONDS).statusCode();
+        int deleteStatus=deleteResult.get(15,TimeUnit.SECONDS).statusCode();
+        assertTrue((updateStatus==200 && deleteStatus==409)||(updateStatus==404&&deleteStatus==200),
+            "Only one account action may win: "+updateStatus+", "+deleteStatus);
+        assertEquals(beforeAudit+2,auditCount());
+        if (updateStatus==200) {
+            assertEquals("Race winner",user(first,createdId).path("name").asText());
+            send("DELETE",remove+"?accountRevision=2",first,null,200);
+        }
+        assertEquals(0,fixture.db.queryForObject("SELECT count(*) FROM users WHERE id=?",Integer.class,createdId));
+        send("DELETE",remove+"?accountRevision=2",first,null,404);
     }
 }

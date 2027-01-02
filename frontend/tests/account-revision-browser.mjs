@@ -115,3 +115,92 @@ test("two admin editors: stale submit refreshes without restoring account or ret
     assert.deepEqual(errors,[]);
   } finally { if(browser) await browser.close(); await server.close(); }
 });
+
+test("user delete requires a fresh card and exact confirmed revision", {timeout:45_000}, async()=>{
+  const server=await createServer({server:{host:"127.0.0.1",port:4188,strictPort:true}});
+  await server.listen();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
+    let account={id:5,name:"Fixture",email:"driver@example.test",role:"DRIVER",enabled:true,account_revision:0};
+    const deletes=[],dialogs=[];
+    let failRefresh=false, staleApi=false;
+    const context=await browser.newContext({viewport:{width:1280,height:900},serviceWorkers:"block"});
+    await context.addInitScript(()=>sessionStorage.setItem("fleettrack-session-v2",JSON.stringify({
+      role:"ADMIN",token:"fixture",organizationId:"fixture",accountId:"fixture",email:"fixture@example.test"
+    })));
+    const page=await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.route("**/api/**",async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(url.pathname==="/api/admin/users"&&req.method()==="GET"){
+        if(failRefresh)return route.fulfill({status:503,body:"Unavailable"});
+        if(!account)return route.fulfill({status:200,json:[]});
+        if(staleApi){const copy={...account};delete copy.account_revision;return route.fulfill({status:200,json:[copy]});}
+        return route.fulfill({status:200,json:[account]});
+      }
+      if(url.pathname==="/api/admin/users/5"&&req.method()==="DELETE"){
+        const revision=Number(url.searchParams.get("accountRevision"));
+        deletes.push(revision);
+        if(revision!==account.account_revision)return route.fulfill({status:409,contentType:"application/problem+json",
+          body:JSON.stringify({detail:"This account changed since you reviewed it."})});
+        account=null;
+        return route.fulfill({status:200,body:""});
+      }
+      if(url.pathname==="/api/analytics")return route.fulfill({status:200,json:{attempts:[]}});
+      return route.fulfill({status:200,json:[]});
+    });
+    let race=true;
+    page.on("dialog", async dialog=>{
+      dialogs.push(dialog.message());
+      if(race){
+        race=false;
+        account={...account,name:"Fresh identity",email:"current@example.test",account_revision:2};
+      }
+      await dialog.accept();
+    });
+    const load=async()=>{
+      await page.goto("http://127.0.0.1:4188/");
+      await page.locator(".desktop-nav").getByRole("button",{name:"Administration",exact:true}).click();
+      await page.getByRole("button",{name:"Users",exact:true}).click();
+      await page.getByRole("heading",{name:account.name,exact:true}).waitFor();
+    };
+    await load();
+
+    // Another administrator changes the account while this card is displayed.
+    account={...account,role:"ADMIN",enabled:false,account_revision:1};
+    await page.getByRole("button",{name:"Delete",exact:true}).click();
+    await page.getByText(/This account changed. Review its current fields/).waitFor();
+    assert.deepEqual(deletes,[]);
+    assert.deepEqual(dialogs,[]);
+
+    // Database changes after confirmation opens; fail closed, refresh, no retry.
+    await page.getByRole("button",{name:"Delete",exact:true}).click();
+    await page.getByText(/Review the current user list before deleting again/).waitFor();
+    assert.deepEqual(deletes,[1]);
+    assert.match(dialogs[0],/DRIVER|ADMIN/);
+    assert.match(dialogs[0],/Disabled/);
+    await page.getByRole("heading",{name:"Fresh identity",exact:true}).waitFor();
+    assert.equal(account.account_revision,2);
+
+    // A failed refresh or legacy response cannot authorize destructive work.
+    failRefresh=true;
+    await page.getByRole("button",{name:"Delete",exact:true}).click();
+    await page.getByText("Refresh failed; retry the user list before deleting.",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Delete",exact:true}).isEnabled(),false);
+    assert.deepEqual(deletes,[1]);
+    failRefresh=false;
+    staleApi=true;
+    await page.getByRole("button",{name:"Retry users",exact:true}).click();
+    await page.getByRole("heading",{name:"Fresh identity",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Delete",exact:true}).isEnabled(),false);
+    staleApi=false;
+    await load();
+    await page.getByRole("button",{name:"Delete",exact:true}).click();
+    await page.getByText("Deleted.",{exact:true}).waitFor();
+    assert.match(dialogs[1],/Fresh identity \(current@example\.test, ADMIN, Disabled\)/);
+    assert.deepEqual(deletes,[1,2]);
+    assert.equal(account,null);
+    assert.equal(dialogs.length,2);
+  } finally { if(browser) await browser.close(); await server.close(); }
+});
